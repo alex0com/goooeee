@@ -348,6 +348,12 @@ struct ProfilesSettingsTab: View {
             editorError = "Not a valid profile: \(error.localizedDescription)"
             return
         }
+        let unknownLevels = decoded.thinkingControl.unknownTemplateValueKeys
+        if !unknownLevels.isEmpty {
+            let known = ThinkingControl.templateValueKeys.joined(separator: ", ")
+            editorError = "Unknown chatTemplateValues keys: \(unknownLevels.joined(separator: ", ")). Known keys: \(known)."
+            return
+        }
         if decoded.id != originalID, app.profiles.custom.contains(where: { $0.id == decoded.id }) {
             editorError = "Another custom profile already has the id “\(decoded.id)”."
             return

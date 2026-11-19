@@ -48,6 +48,11 @@ public enum ReasoningFormat: Codable, Sendable, Hashable {
 public struct ThinkingControl: Codable, Sendable, Hashable {
     /// `chat_template_kwargs` key, usually `enable_thinking`.
     public var chatTemplateKwarg: String?
+    /// Values sent for `chatTemplateKwarg` instead of `true`/`false`, keyed by thinking level
+    /// (`off`, `low`, `medium`, `high`, `max`) with `on` covering any enabled level without its own
+    /// entry, e.g. `{"off": "no_think", "on": "high"}` for a template that reads `reasoning_effort`.
+    /// A level with no value sends nothing.
+    public var chatTemplateValues: [String: JSONValue]?
     /// Soft-switch strings appended to the system prompt: `[on, off]`, e.g. `["/think", "/no_think"]`.
     public var softSwitch: [String]?
     /// Model understands `reasoning_effort` (gpt-oss, DeepSeek V4).
@@ -55,21 +60,45 @@ public struct ThinkingControl: Codable, Sendable, Hashable {
     /// Model can't turn thinking off (always thinks).
     public var alwaysThinks: Bool
 
-    public init(chatTemplateKwarg: String? = nil, softSwitch: [String]? = nil, reasoningEffort: Bool = false, alwaysThinks: Bool = false) {
+    public init(
+        chatTemplateKwarg: String? = nil,
+        chatTemplateValues: [String: JSONValue]? = nil,
+        softSwitch: [String]? = nil,
+        reasoningEffort: Bool = false,
+        alwaysThinks: Bool = false
+    ) {
         self.chatTemplateKwarg = chatTemplateKwarg
+        self.chatTemplateValues = chatTemplateValues
         self.softSwitch = softSwitch
         self.reasoningEffort = reasoningEffort
         self.alwaysThinks = alwaysThinks
     }
 
-    private enum CodingKeys: String, CodingKey { case chatTemplateKwarg, softSwitch, reasoningEffort, alwaysThinks }
+    private enum CodingKeys: String, CodingKey { case chatTemplateKwarg, chatTemplateValues, softSwitch, reasoningEffort, alwaysThinks }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         chatTemplateKwarg = try container.decodeIfPresent(String.self, forKey: .chatTemplateKwarg)
+        chatTemplateValues = try container.decodeIfPresent([String: JSONValue].self, forKey: .chatTemplateValues)
         softSwitch = try container.decodeIfPresent([String].self, forKey: .softSwitch)
         reasoningEffort = try container.decodeIfPresent(Bool.self, forKey: .reasoningEffort) ?? false
         alwaysThinks = try container.decodeIfPresent(Bool.self, forKey: .alwaysThinks) ?? false
+    }
+
+    /// Keys accepted in `chatTemplateValues`.
+    public static let templateValueKeys = ["on"] + ThinkingLevel.allCases.filter { $0 != .default }.map(\.rawValue)
+
+    /// `chatTemplateValues` keys that aren't a thinking level or `on`, which would never be used.
+    public var unknownTemplateValueKeys: [String] {
+        (chatTemplateValues ?? [:]).keys.filter { !Self.templateValueKeys.contains($0) }.sorted()
+    }
+
+    /// The value sent for `chatTemplateKwarg` at an explicit level: the mapped value, or a plain
+    /// `true`/`false` when there's no map. `nil` means send nothing.
+    public func templateValue(for level: ThinkingLevel) -> JSONValue? {
+        guard let enabled = level.isEnabled else { return nil }
+        guard let values = chatTemplateValues else { return .bool(enabled) }
+        return values[level.rawValue] ?? (enabled ? values["on"] : nil)
     }
 }
 

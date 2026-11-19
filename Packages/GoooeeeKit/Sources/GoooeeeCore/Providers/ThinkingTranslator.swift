@@ -22,8 +22,8 @@ public enum ThinkingTranslator {
             case .chatTemplateKwarg:
                 // llama.cpp's UI always sends enable_thinking when the user chose explicitly.
                 let key = control.chatTemplateKwarg ?? (engine == .llamaCpp ? "enable_thinking" : nil)
-                if let key, !control.alwaysThinks || enabled {
-                    kwargs[key] = .bool(enabled)
+                if let key, !control.alwaysThinks || enabled, let value = control.templateValue(for: level) {
+                    kwargs[key] = value
                     applied = true
                 }
             case .llamaCppBudget:
@@ -46,6 +46,12 @@ public enum ThinkingTranslator {
                 result.body["enable_thinking"] = .bool(enabled)
                 if enabled, let budget = level.llamaCppBudgetTokens, budget > 0 {
                     result.body["thinking_budget"] = .int(budget)
+                }
+                // mlx-vlm has no chat_template_kwargs but hands a top-level reasoning_effort to the template.
+                if control.chatTemplateKwarg == "reasoning_effort", control.chatTemplateValues != nil,
+                    let value = control.templateValue(for: level)
+                {
+                    result.body["reasoning_effort"] = value
                 }
                 applied = true
             case .thinkFlag:

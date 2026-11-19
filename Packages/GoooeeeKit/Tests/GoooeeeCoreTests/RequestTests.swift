@@ -108,6 +108,48 @@ struct OpenAIRequestBuilderTests {
         #expect(ds4Off["reasoning_effort"] == nil)
     }
 
+    @Test func mappedTemplateValuesForHy4() throws {
+        let json = #"""
+        {"id": "hy4-flash", "thinkingControl": {"chatTemplateKwarg": "reasoning_effort",
+                                                "chatTemplateValues": {"off": "no_think", "on": "high"}}}
+        """#
+        let profile = try JSONDecoder().decode(ModelProfile.self, from: Data(json.utf8))
+        #expect(profile.thinkingControl.unknownTemplateValueKeys.isEmpty)
+        func hy4(_ level: ThinkingLevel) -> EffectiveSettings {
+            var settings = EffectiveSettings(profile: profile)
+            settings.thinking = level
+            return settings
+        }
+
+        for engine in [EngineKind.llamaCpp, .vllm, .mlxLM, .genericOpenAI] {
+            let off = try body(engine, hy4(.off))
+            #expect(off["chat_template_kwargs"] == ["reasoning_effort": "no_think"])
+            #expect(off["reasoning_effort"] == nil)
+            #expect(try body(engine, hy4(.low))["chat_template_kwargs"] == ["reasoning_effort": "high"])
+        }
+        #expect(try body(.mlxVLM, hy4(.off))["reasoning_effort"] == "no_think")
+        #expect(try body(.mlxVLM, hy4(.max))["reasoning_effort"] == "high")
+        #expect(try body(.vllm, hy4(.default))["chat_template_kwargs"] == nil)
+        #expect(try body(.mlxVLM, hy4(.default))["reasoning_effort"] == nil)
+    }
+
+    @Test func templateValuesFallBackAndReportUnknownKeys() throws {
+        let control = ThinkingControl(chatTemplateKwarg: "mode", chatTemplateValues: ["high": "deep", "on": "fast", "On": "x"])
+        #expect(control.templateValue(for: .high) == "deep")
+        #expect(control.templateValue(for: .medium) == "fast")
+        #expect(control.templateValue(for: .off) == nil)
+        #expect(control.templateValue(for: .default) == nil)
+        #expect(ThinkingControl(chatTemplateKwarg: "enable_thinking").templateValue(for: .off) == false)
+        #expect(control.unknownTemplateValueKeys == ["On"])
+
+        // A level with no value sends nothing rather than a bare boolean.
+        var profile = ModelProfile(id: "m", displayName: "M", match: [], thinkingControl: control)
+        profile.thinkingControl.chatTemplateValues?["on"] = nil
+        var settings = EffectiveSettings(profile: profile)
+        settings.thinking = .low
+        #expect(try body(.vllm, settings)["chat_template_kwargs"] == nil)
+    }
+
     @Test func defaultThinkingSendsNothing() throws {
         let result = try body(.vllm, settings(thinking: .default, profile: "qwen3"))
         #expect(result["chat_template_kwargs"] == nil)

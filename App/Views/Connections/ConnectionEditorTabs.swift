@@ -443,7 +443,14 @@ struct ConnectionThinkingTab: View {
     private var switchDescription: String {
         let control = profile.thinkingControl
         var parts: [String] = []
-        if let kwarg = control.chatTemplateKwarg { parts.append("chat_template_kwargs.\(kwarg)") }
+        if let kwarg = control.chatTemplateKwarg {
+            if let values = control.chatTemplateValues, !values.isEmpty {
+                let mapped = ThinkingControl.templateValueKeys.compactMap { key in values[key].map { "\(key): \($0.encodedString())" } }
+                parts.append("chat_template_kwargs.\(kwarg) (\(mapped.joined(separator: ", ")))")
+            } else {
+                parts.append("chat_template_kwargs.\(kwarg)")
+            }
+        }
         if let soft = control.softSwitch, soft.count == 2 { parts.append("\(soft[0]) / \(soft[1])") }
         if control.reasoningEffort { parts.append("reasoning_effort") }
         if control.alwaysThinks { parts.append("always thinks") }
