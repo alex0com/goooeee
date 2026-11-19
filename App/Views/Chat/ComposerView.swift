@@ -21,6 +21,7 @@ struct ComposerView: View {
     @State private var focusToken = 0
     @State private var pastedCount = 0
     @State private var isLoadingAttachment = false
+    @State private var editingAttachment: Attachment?
 
     private var settings: AppSettings { app.settings }
     private var conversation: Conversation? { model.conversation(controller.id) }
@@ -37,9 +38,12 @@ struct ComposerView: View {
                 steeringChip(steering)
             }
             if !controller.draft.attachments.isEmpty || isLoadingAttachment {
-                AttachmentStrip(attachments: controller.draft.attachments, isLoading: isLoadingAttachment) { id in
-                    controller.draft.attachments.removeAll { $0.id == id }
-                }
+                AttachmentStrip(
+                    attachments: controller.draft.attachments,
+                    isLoading: isLoadingAttachment,
+                    open: openAttachment,
+                    remove: { id in controller.draft.attachments.removeAll { $0.id == id } }
+                )
             }
             textView
                 .frame(height: min(max(textHeight, 24), maxTextHeight))
@@ -79,6 +83,13 @@ struct ComposerView: View {
             ArgumentSheet(request: request) { values in
                 Task { await complete(request, values: values) }
             }
+        }
+        .sheet(item: $editingAttachment) { attachment in
+            TextAttachmentEditor(
+                attachment: attachment,
+                save: { text in updateAttachment(attachment.id) { $0.text = text } },
+                moveToMessage: { text in moveToMessage(attachment.id, text: text) }
+            )
         }
     }
 
@@ -332,8 +343,34 @@ struct ComposerView: View {
         guard limit > 0, text.count > limit else { return false }
         pastedCount += 1
         controller.draft.attachments.append(.pastedText(text, index: pastedCount))
-        model.showInfo("Long text was added as an attachment.")
+        model.showInfo("Long text was added as an attachment. Click it to view or edit.")
         return true
+    }
+
+    /// Text opens in an editor sheet; images and PDFs open in their default app.
+    private func openAttachment(_ attachment: Attachment) {
+        if AttachmentLoader.isEditableText(attachment) {
+            editingAttachment = attachment
+            return
+        }
+        do {
+            try AttachmentLoader.open(attachment)
+        } catch {
+            model.showError("Couldn't open “\(attachment.name)”: \(error.localizedDescription)")
+        }
+    }
+
+    private func updateAttachment(_ id: UUID, _ change: (inout Attachment) -> Void) {
+        guard let index = controller.draft.attachments.firstIndex(where: { $0.id == id }) else { return }
+        change(&controller.draft.attachments[index])
+    }
+
+    /// Puts an attachment's text back into the message box, after anything already typed.
+    private func moveToMessage(_ id: UUID, text: String) {
+        controller.draft.attachments.removeAll { $0.id == id }
+        let draft = controller.draft.text
+        controller.draft.text = draft.isEmpty ? text : draft + (draft.hasSuffix("\n") ? "\n" : "\n\n") + text
+        focusToken += 1
     }
 
     // MARK: MCP prompts and resources
@@ -506,13 +543,14 @@ struct CompletionList: View {
 struct AttachmentStrip: View {
     var attachments: [Attachment]
     var isLoading: Bool
+    var open: (Attachment) -> Void
     var remove: (UUID) -> Void
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(attachments) { attachment in
-                    AttachmentChip(attachment: attachment) { remove(attachment.id) }
+                    AttachmentChip(attachment: attachment, open: { open(attachment) }, remove: { remove(attachment.id) })
                 }
                 if isLoading {
                     ProgressView().controlSize(.small).padding(.horizontal, 8)
@@ -525,6 +563,7 @@ struct AttachmentStrip: View {
 
 struct AttachmentChip: View {
     var attachment: Attachment
+    var open: () -> Void
     var remove: () -> Void
     @State private var thumbnail: NSImage?
 
@@ -554,7 +593,9 @@ struct AttachmentChip: View {
                     .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
                 }
             }
-            .help(attachment.name)
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .onTapGesture(perform: open)
+            .help(AttachmentLoader.isEditableText(attachment) ? "\(attachment.name) — click to view or edit" : "\(attachment.name) — click to open")
             Button(action: remove) {
                 Image(systemName: "xmark.circle.fill")
                     .symbolRenderingMode(.palette)
@@ -569,6 +610,49 @@ struct AttachmentChip: View {
             let attachment = attachment
             thumbnail = await Task.detached { AttachmentLoader.thumbnail(for: attachment, maxSize: 56) }.value
         }
+    }
+}
+
+/// Views and edits a text attachment before it's sent, or moves its text into the message box.
+struct TextAttachmentEditor: View {
+    var attachment: Attachment
+    var save: (String) -> Void
+    var moveToMessage: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(attachment.name).font(.title3.weight(.semibold)).lineLimit(1)
+                Spacer()
+                Text("\(text.count) characters").font(.callout).foregroundStyle(.secondary)
+            }
+            TextEditor(text: $text)
+                .font(.system(.body, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.25)) }
+            HStack {
+                Button("Move to Message") {
+                    moveToMessage(text)
+                    dismiss()
+                }
+                .help("Remove the attachment and put its text in the message box")
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    save(text)
+                    dismiss()
+                }
+                .keyboardShortcut("s", modifiers: .command)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 560, idealWidth: 720, minHeight: 360, idealHeight: 520)
+        .onAppear { text = attachment.text ?? "" }
     }
 }
 

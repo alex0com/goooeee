@@ -141,6 +141,27 @@ enum AttachmentLoader {
         return NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width) / 2, height: CGFloat(image.height) / 2))
     }
 
+    /// Text the composer can edit in place: pasted text, text files and MCP text (not PDFs or images).
+    static func isEditableText(_ attachment: Attachment) -> Bool {
+        attachment.data == nil && attachment.text != nil
+    }
+
+    /// Opens an attachment in its default app (written to a temporary file first).
+    static func open(_ attachment: Attachment) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("goooeee-attachments", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let safeName = attachment.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        let url = directory.appendingPathComponent("\(attachment.id.uuidString.prefix(8))-\(safeName)")
+        if let data = attachment.data {
+            try data.write(to: url, options: .atomic)
+        } else if let text = attachment.text {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        } else {
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
     static func icon(for attachment: Attachment) -> String {
         switch attachment.kind {
         case .image: "photo"

@@ -518,19 +518,8 @@ final class TranscriptContext {
     /// Opens an attachment in its default app (written to a temporary file first).
     func openAttachment(messageID: UUID, attachmentID: UUID) {
         guard let attachment = message(messageID)?.attachments.first(where: { $0.id == attachmentID }) else { return }
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("goooeee-attachments", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let safeName = attachment.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        let url = directory.appendingPathComponent("\(attachment.id.uuidString.prefix(8))-\(safeName)")
         do {
-            if let data = attachment.data {
-                try data.write(to: url, options: .atomic)
-            } else if let text = attachment.text {
-                try text.write(to: url, atomically: true, encoding: .utf8)
-            } else {
-                return
-            }
-            NSWorkspace.shared.open(url)
+            try AttachmentLoader.open(attachment)
         } catch {
             workspace?.showError("Couldn't open “\(attachment.name)”: \(error.localizedDescription)")
         }
