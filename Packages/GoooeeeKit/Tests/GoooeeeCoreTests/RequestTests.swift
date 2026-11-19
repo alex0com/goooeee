@@ -55,6 +55,18 @@ struct OpenAIRequestBuilderTests {
         #expect(openai["min_p"] == nil)
     }
 
+    @Test func profileSamplingAcceptsAliasesAndReportsUnknownKeys() throws {
+        let json = #"""
+        {"id": "p", "sampling": {"thinking": {"repetition_penalty": 1.05, "typical_p": 0.9},
+                                 "nonThinking": {"repeat_penalty": 1.1, "repeat_penalt": 1.2}}}
+        """#
+        let profile = try JSONDecoder().decode(ModelProfile.self, from: Data(json.utf8))
+        #expect(profile.sampling.thinking?[.repeatPenalty] == .double(1.05))
+        #expect(profile.sampling.thinking?[.typicalP] == .double(0.9))
+        #expect(profile.sampling.nonThinking?[.repeatPenalty] == .double(1.1))
+        #expect(ProfileSampling.unknownKeys(inProfileJSON: Data(json.utf8)) == ["repeat_penalt"])
+    }
+
     @Test func maxTokensHandling() throws {
         #expect(try body(.llamaCpp, settings([.maxTokens: .int(-1)]))["max_tokens"] == .int(-1))
         #expect(try body(.vllm, settings([.maxTokens: .int(-1)]))["max_tokens"] == nil)

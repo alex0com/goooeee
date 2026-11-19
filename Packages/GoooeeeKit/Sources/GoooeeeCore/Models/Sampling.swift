@@ -32,6 +32,15 @@ public enum SamplingKey: String, Codable, Sendable, CaseIterable, Hashable, Iden
 
     public var id: String { rawValue }
 
+    /// Accepts the raw value or a common alias from model cards and `generation_config.json`.
+    public init?(name: String) {
+        switch name {
+        case "repetition_penalty": self = .repeatPenalty
+        case "typical_p": self = .typicalP
+        default: self.init(rawValue: name)
+        }
+    }
+
     public enum Kind: Sendable {
         case double(range: ClosedRange<Double>, step: Double)
         case int(range: ClosedRange<Int>)
@@ -254,7 +263,7 @@ public struct SamplingSettings: Sendable, Hashable, Codable {
         let raw = try container.decode([String: SamplingValue].self)
         var values: [SamplingKey: SamplingValue] = [:]
         for (name, value) in raw {
-            if let key = SamplingKey(rawValue: name) { values[key] = value.normalized(for: key) }
+            if let key = SamplingKey(name: name) { values[key] = value.normalized(for: key) }
         }
         self.values = values
     }

@@ -348,6 +348,12 @@ struct ProfilesSettingsTab: View {
             editorError = "Not a valid profile: \(error.localizedDescription)"
             return
         }
+        let unknown = ProfileSampling.unknownKeys(inProfileJSON: Data(editorText.utf8))
+        if !unknown.isEmpty {
+            let known = SamplingKey.displayOrder.map(\.rawValue).joined(separator: ", ")
+            editorError = "Unknown sampling keys: \(unknown.joined(separator: ", ")). Known keys: \(known)."
+            return
+        }
         let unknownLevels = decoded.thinkingControl.unknownTemplateValueKeys
         if !unknownLevels.isEmpty {
             let known = ThinkingControl.templateValueKeys.joined(separator: ", ")

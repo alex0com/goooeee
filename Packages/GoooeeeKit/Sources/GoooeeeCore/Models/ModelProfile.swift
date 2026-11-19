@@ -116,6 +116,15 @@ public struct ProfileSampling: Codable, Sendable, Hashable {
         self.standard = standard
     }
 
+    /// Sampling key names in a profile's JSON that goooeee doesn't know, which decoding would drop.
+    public static func unknownKeys(inProfileJSON data: Data) -> [String] {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let sampling = object["sampling"] as? [String: Any]
+        else { return [] }
+        let names = sampling.values.compactMap { $0 as? [String: Any] }.flatMap(\.keys)
+        return Set(names.filter { SamplingKey(name: $0) == nil }).sorted()
+    }
+
     public func settings(thinking level: ThinkingLevel) -> SamplingSettings {
         switch level.isEnabled {
         case .some(false): nonThinking ?? standard ?? thinking ?? SamplingSettings()
