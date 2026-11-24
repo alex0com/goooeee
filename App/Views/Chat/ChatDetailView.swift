@@ -55,6 +55,14 @@ struct ChatPane: View {
             ComposerView(controller: controller, model: model)
                 .id(controller.id)
         }
+        .sheet(item: Binding(get: { controller.viewingAttachment }, set: { controller.viewingAttachment = $0 })) { sent in
+            TextAttachmentEditor(
+                attachment: sent.attachment,
+                save: { controller.saveAttachmentEdit(sent.messageID, attachmentID: sent.id, text: $0) },
+                send: { controller.editAttachmentAndResend(sent.messageID, attachmentID: sent.id, text: $0) },
+                isBusy: controller.isGenerating
+            )
+        }
     }
 }
 

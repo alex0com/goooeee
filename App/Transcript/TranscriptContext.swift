@@ -515,13 +515,42 @@ final class TranscriptContext {
         HTMLPreview.show(code: code, language: language)
     }
 
-    /// Opens an attachment in its default app (written to a temporary file first).
+    /// Text opens in the viewer sheet; images and PDFs open in their default app.
     func openAttachment(messageID: UUID, attachmentID: UUID) {
         guard let attachment = message(messageID)?.attachments.first(where: { $0.id == attachmentID }) else { return }
+        if AttachmentLoader.isEditableText(attachment) {
+            controller?.viewingAttachment = SentAttachment(messageID: messageID, attachment: attachment)
+        } else {
+            openInDefaultApp(attachment)
+        }
+    }
+
+    /// Writes an attachment to a temporary file and opens it in its default app.
+    private func openInDefaultApp(_ attachment: Attachment) {
         do {
             try AttachmentLoader.open(attachment)
         } catch {
             workspace?.showError("Couldn't open “\(attachment.name)”: \(error.localizedDescription)")
         }
+    }
+
+    /// Context menu for an attachment tile.
+    func attachmentMenuItems(messageID: UUID, attachmentID: UUID) -> [NSMenuItem] {
+        guard let attachment = message(messageID)?.attachments.first(where: { $0.id == attachmentID }) else { return [] }
+        var items: [NSMenuItem] = []
+        if AttachmentLoader.isEditableText(attachment) {
+            items.append(ClosureMenuItem("View and Edit…") { [weak self] in self?.openAttachment(messageID: messageID, attachmentID: attachmentID) })
+        }
+        if let text = attachment.text, !text.isEmpty {
+            items.append(ClosureMenuItem("Copy Text") { Self.copyToPasteboard(text) })
+        }
+        if attachment.kind == .image, let data = attachment.data, let image = NSImage(data: data) {
+            items.append(ClosureMenuItem("Copy Image") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects([image])
+            })
+        }
+        items.append(ClosureMenuItem("Open in Default App") { [weak self] in self?.openInDefaultApp(attachment) })
+        return items
     }
 }

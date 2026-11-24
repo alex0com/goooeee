@@ -9,6 +9,13 @@ protocol TranscriptSink: AnyObject {
     func transcriptDidUpdate(_ update: TranscriptUpdate)
 }
 
+/// A text attachment of a sent message, open in the viewer sheet.
+struct SentAttachment: Identifiable {
+    var messageID: UUID
+    var attachment: Attachment
+    var id: UUID { attachment.id }
+}
+
 /// One open conversation: its message tree, the streaming state and the transcript rows.
 ///
 /// Engine events only mutate in-memory state and mark messages dirty. The transcript view's
@@ -41,6 +48,8 @@ final class ChatController {
     var expandedTools: Set<String> = []
     var rawOutputMessages: Set<UUID> = []
     var isPinnedToBottom = true
+    /// A sent text attachment open in the viewer sheet.
+    var viewingAttachment: SentAttachment?
 
     @ObservationIgnored weak var sink: TranscriptSink? {
         didSet {
@@ -213,13 +222,48 @@ final class ChatController {
 
     /// Edits a user message as a new branch and asks again.
     func editAndResend(_ messageID: UUID, text: String) {
-        guard !isGenerating, let original = tree[messageID], original.role == .user, let workspace else { return }
+        guard let original = tree[messageID] else { return }
+        resend(original, text: text, attachments: original.attachments)
+    }
+
+    /// Changes a text attachment of a user message as a new branch and asks again.
+    func editAttachmentAndResend(_ messageID: UUID, attachmentID: UUID, text: String) {
+        guard let original = tree[messageID] else { return }
+        var attachments = original.attachments
+        guard let index = attachments.firstIndex(where: { $0.id == attachmentID }) else { return }
+        attachments[index].text = text
+        resend(original, text: original.text, attachments: attachments)
+    }
+
+    /// Changes a text attachment in place (no new branch).
+    func saveAttachmentEdit(_ messageID: UUID, attachmentID: UUID, text: String) {
+        guard var message = tree[messageID], let workspace,
+            let index = message.attachments.firstIndex(where: { $0.id == attachmentID })
+        else { return }
+        message.attachments[index].text = text
+        message.editedAt = Date()
+        tree.upsert(message)
+        let workspaceID = workspace.workspace.id
+        Task { try? await database?.save(message, workspaceID: workspaceID, indexText: true) }
+        markDirty(messageID)
+    }
+
+    /// A user message with new text or attachments as a sibling of `original`, then a reply to it.
+    private func resend(_ original: Message, text: String, attachments: [Attachment]) {
+        guard !isGenerating, original.role == .user, let workspace else { return }
+        // Fresh IDs: attachment bytes are stored per attachment ID, and sharing one with the
+        // original would move them to this branch (and delete them along with it).
+        let copies = attachments.map { attachment in
+            var copy = attachment
+            copy.id = UUID()
+            return copy
+        }
         let message = Message(
             conversationID: id,
             parentID: original.parentID,
             role: .user,
-            blocks: [.text(text)],
-            attachments: original.attachments,
+            blocks: text.isEmpty ? [] : [.text(text)],
+            attachments: copies,
             modelID: workspace.workspace.modelID,
             editedAt: Date()
         )

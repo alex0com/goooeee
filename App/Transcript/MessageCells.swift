@@ -68,6 +68,7 @@ final class UserMessageCell: TranscriptCellView {
         textView.setContent(content.text.isEmpty ? NSAttributedString() : context.userString(row, content))
         attachments.configure(content.attachments, messageID: messageID, context: context)
         attachments.onOpen = { [weak context] id in context?.openAttachment(messageID: messageID, attachmentID: id) }
+        attachments.menuItems = { [weak context] id in context?.attachmentMenuItems(messageID: messageID, attachmentID: id) ?? [] }
         branch.configure(content.branch)
         branch.onSwitch = { [weak context] offset in context?.switchBranch(messageID, offset: offset) }
         editedLabel.isHidden = !content.isEdited

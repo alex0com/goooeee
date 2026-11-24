@@ -145,10 +145,11 @@ final class BranchControl: NSView {
     }
 }
 
-/// Thumbnails of a user message's attachments; clicking one opens it.
+/// Thumbnails of a user message's attachments; clicking one opens it, right-clicking shows a menu.
 final class AttachmentStripView: NSView {
     private var tiles: [AttachmentTileView] = []
     var onOpen: ((UUID) -> Void)?
+    var menuItems: ((UUID) -> [NSMenuItem])?
 
     override var isFlipped: Bool { true }
 
@@ -169,6 +170,7 @@ final class AttachmentStripView: NSView {
             tile.isHidden = false
             tile.configure(summary: summary, thumbnail: full.flatMap { context.thumbnail(for: $0) }, icon: full.map(AttachmentLoader.icon(for:)) ?? "doc")
             tile.onClick = { [weak self] in self?.onOpen?(summary.id) }
+            tile.menuItems = { [weak self] in self?.menuItems?(summary.id) ?? [] }
         }
         needsLayout = true
     }
@@ -195,6 +197,7 @@ final class AttachmentTileView: NSView {
     private let iconView = NSImageView()
     private let nameLabel = makeTranscriptLabel(font: .systemFont(ofSize: 10))
     var onClick: (() -> Void)?
+    var menuItems: (() -> [NSMenuItem])?
 
     override var isFlipped: Bool { true }
 
@@ -254,8 +257,21 @@ final class AttachmentTileView: NSView {
         }
     }
 
+    /// Taking mouse down keeps the table view from tracking the click, so mouse up arrives here.
+    override func mouseDown(with event: NSEvent) {}
+
     override func mouseUp(with event: NSEvent) {
-        onClick?()
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onClick?()
+        }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let items = menuItems?() ?? []
+        guard !items.isEmpty else { return nil }
+        let menu = NSMenu()
+        items.forEach(menu.addItem)
+        return menu
     }
 
     override func resetCursorRects() {

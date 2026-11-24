@@ -613,11 +613,17 @@ struct AttachmentChip: View {
     }
 }
 
-/// Views and edits a text attachment before it's sent, or moves its text into the message box.
+/// Views, copies and edits a text attachment, in the composer or in a sent message.
 struct TextAttachmentEditor: View {
     var attachment: Attachment
+    /// Saves the edited text in place.
     var save: (String) -> Void
-    var moveToMessage: (String) -> Void
+    /// Sent messages: saves the edit on a new branch and asks again.
+    var send: ((String) -> Void)?
+    /// Composer: removes the attachment and puts its text in the message box.
+    var moveToMessage: ((String) -> Void)?
+    /// A reply is generating, so the sent message can't change yet.
+    var isBusy = false
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
 
@@ -635,12 +641,18 @@ struct TextAttachmentEditor: View {
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.25)) }
             HStack {
-                Button("Move to Message") {
-                    moveToMessage(text)
-                    dismiss()
+                CopyButton(text: { text }, label: "Copy", showsTitle: true)
+                if let moveToMessage {
+                    Button("Move to Message") {
+                        moveToMessage(text)
+                        dismiss()
+                    }
+                    .help("Remove the attachment and put its text in the message box")
                 }
-                .help("Remove the attachment and put its text in the message box")
                 Spacer()
+                if isBusy {
+                    Text("Editing is available when the reply finishes.").font(.callout).foregroundStyle(.secondary)
+                }
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Save") {
@@ -648,6 +660,18 @@ struct TextAttachmentEditor: View {
                     dismiss()
                 }
                 .keyboardShortcut("s", modifiers: .command)
+                .disabled(isBusy || text == attachment.text)
+                .help(send == nil ? "Save the changes" : "Change the sent message without asking again")
+                if let send {
+                    Button("Save & Send") {
+                        send(text)
+                        dismiss()
+                    }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isBusy)
+                    .help("Ask again with the changed text, as a new branch")
+                }
             }
         }
         .padding(20)
