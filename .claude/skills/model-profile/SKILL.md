@@ -90,6 +90,7 @@ but still worth setting for llama.cpp/mlx-vlm.
 | Looks for `/think` / `/no_think` in the system prompt | `{"softSwitch": ["/think", "/no_think"]}` |
 | Reads `reasoning_effort` with **OpenAI values** (`low`/`medium`/`high`, `none`/`minimal` for off) | `{"reasoningEffort": true}` |
 | Can't turn thinking off | add `"alwaysThinks": true` |
+| "Off" only **lowers the effort** (e.g. maps `none` to an effort level of 0, still thinks briefly) | map `off` as usual and add `"offIsMinimal": true` (labels only: the picker shows "Off (minimal)") |
 | None of the above | leave `{}` and see §4 |
 
 `chatTemplateValues` maps the Thinking picker to the value sent for `chatTemplateKwarg`. Keys
