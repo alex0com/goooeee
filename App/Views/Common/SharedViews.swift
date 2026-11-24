@@ -113,15 +113,17 @@ struct ThinkingPicker: View {
     @Binding var level: ThinkingLevel?
     /// The level used when nothing is set here (shown as "Default (…)").
     var inherited: ThinkingLevel
+    /// The model profile's thinking switch, for its level names ("Off (minimal)").
+    var control = ThinkingControl()
     var compact = false
 
     var body: some View {
         Menu {
             Picker("Thinking", selection: $level) {
-                Text("Default" + (inherited == .default ? "" : " (\(inherited.label))")).tag(ThinkingLevel?.none)
+                Text("Default" + (inherited == .default ? "" : " (\(control.label(for: inherited)))")).tag(ThinkingLevel?.none)
                 Divider()
                 ForEach(ThinkingLevel.allCases.filter { $0 != .default }) { level in
-                    Text(level.label).tag(Optional(level))
+                    Text(control.label(for: level)).tag(Optional(level))
                 }
             }
             .pickerStyle(.inline)
@@ -139,7 +141,7 @@ struct ThinkingPicker: View {
 
     private var title: String {
         let effective = level ?? inherited
-        return effective == .default ? "Thinking" : "Thinking: \(effective.label)"
+        return effective == .default ? "Thinking" : "Thinking: \(control.label(for: effective))"
     }
 }
 

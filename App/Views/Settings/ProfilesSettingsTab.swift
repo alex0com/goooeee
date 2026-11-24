@@ -51,6 +51,9 @@ struct ProfilesSettingsTab: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             List(selection: $selected) {
+                Section("Default") {
+                    Text(ModelProfile.serverDefaults.displayName).tag(Self.serverDefaultsSelection)
+                }
                 if !app.profiles.custom.isEmpty {
                     Section("Custom") {
                         ForEach(app.profiles.custom) { profile in
@@ -64,12 +67,15 @@ struct ProfilesSettingsTab: View {
                     }
                 }
             }
-            .contextMenu(forSelectionType: ProfileSelection.self) { items in
+            .contextMenu(forSelectionType: ProfileSelection.self) { selection in
+                let items = selection.subtracting([Self.serverDefaultsSelection])
                 let count = items.count
-                Button(count == 1 ? "Delete" : "Delete \(count) Profiles") { confirmDelete(Array(items)) }
-                let others = allSelections.filter { !items.contains($0) }
-                Button("Keep Only \(count == 1 ? "This" : "These"), Delete Others (\(others.count))") { confirmDelete(others) }
-                    .disabled(others.isEmpty)
+                if count > 0 {
+                    Button(count == 1 ? "Delete" : "Delete \(count) Profiles") { confirmDelete(Array(items)) }
+                    let others = allSelections.filter { !items.contains($0) }
+                    Button("Keep Only \(count == 1 ? "This" : "These"), Delete Others (\(others.count))") { confirmDelete(others) }
+                        .disabled(others.isEmpty)
+                }
             }
             .onDeleteCommand { confirmDelete(Array(selected)) }
             .onChange(of: selected) { _, value in
@@ -89,7 +95,7 @@ struct ProfilesSettingsTab: View {
                     Image(systemName: "minus").frame(width: 20, height: 18)
                 }
                 .buttonStyle(.borderless)
-                .disabled(selected.isEmpty)
+                .disabled(deletable(selected).isEmpty)
                 .help("Delete the selected profiles (⌫)")
                 Spacer()
                 Menu {
@@ -121,8 +127,23 @@ struct ProfilesSettingsTab: View {
             } description: {
                 Text("Press ⌫ or use the − button to delete them.")
             } actions: {
-                Button("Delete \(selected.count) Profiles", role: .destructive) { confirmDelete(Array(selected)) }
+                let count = deletable(selected).count
+                Button("Delete \(count) Profiles", role: .destructive) { confirmDelete(Array(selected)) }
+                    .disabled(count == 0)
             }
+        } else if selection == Self.serverDefaultsSelection {
+            VStack(alignment: .leading, spacing: 12) {
+                header(.serverDefaults)
+                Text("Requests carry no sampling values and no profile-specific thinking switch, as with any OpenAI-compatible client. The server applies its own defaults, such as the model's generation_config.json or its launch flags. Reasoning tags are still detected automatically.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Choose it for a connection in Connections › Model & Sampling. It can't be edited or deleted.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
         } else if let selection, let profile = profile(for: selection) {
             VStack(alignment: .leading, spacing: 12) {
                 header(profile)
@@ -255,7 +276,15 @@ struct ProfilesSettingsTab: View {
         }
     }
 
+    private static let serverDefaultsSelection = ProfileSelection(id: ModelProfile.serverDefaults.id, isCustom: false)
+
+    /// Selected rows that can be deleted (everything but Server defaults).
+    private func deletable(_ items: some Collection<ProfileSelection>) -> [ProfileSelection] {
+        items.filter { $0 != Self.serverDefaultsSelection }
+    }
+
     private func confirmDelete(_ items: [ProfileSelection]) {
+        let items = deletable(items)
         guard !items.isEmpty else { return }
         if items.count == 1, let only = items.first, only.isCustom || app.profiles.visibleBuiltIn.contains(where: { $0.id == only.id }) {
             select(only)
@@ -343,9 +372,9 @@ struct ProfilesSettingsTab: View {
     private func saveEdited(originalID: String) {
         let decoded: ModelProfile
         do {
-            decoded = try JSONDecoder().decode(ModelProfile.self, from: Data(editorText.utf8))
+            decoded = try ModelProfile.decode(json: editorText)
         } catch {
-            editorError = "Not a valid profile: \(error.localizedDescription)"
+            editorError = error.localizedDescription
             return
         }
         let unknown = ProfileSampling.unknownKeys(inProfileJSON: Data(editorText.utf8))

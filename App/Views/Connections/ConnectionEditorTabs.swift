@@ -260,7 +260,7 @@ struct ConnectionSamplingTab: View {
         }
         let name = ModelNameFormatter.shortName(modelID)
         if let detectedProfile {
-            return "Auto-detect matched “\(name)” to \(detectedProfile.displayName)."
+            return "Auto-detect matched “\(name)” to \(detectedProfile.displayName). It sets the reasoning format; its sampling is sent only where a workspace or chat switches it on."
         }
         return "No profile matches “\(name)”; Generic sends no recommended values."
     }
@@ -273,6 +273,7 @@ struct ConnectionSamplingTab: View {
         Section {
             Picker("Model profile", selection: $draft.profileID) {
                 Text(autoDetectLabel).tag(String?.none)
+                Text(ModelProfile.serverDefaults.displayName).tag(Optional(ModelProfile.serverDefaults.id))
                 Divider()
                 ForEach(app.profiles.all) { profile in
                     Text(profile.displayName + (profile.isCustom ? " (custom)" : "")).tag(Optional(profile.id))
@@ -290,7 +291,7 @@ struct ConnectionSamplingTab: View {
                 if draft.profileID == nil {
                     Text(detectionNote)
                 }
-                Text("A profile holds the model family's recommended sampling and how it marks its reasoning. Values you leave unset come from the server or the profile, in the order chosen above.")
+                Text("A profile holds the model family's recommended sampling and how it marks its reasoning. A profile picked here sends its sampling for values you leave unset, in the order chosen above; Server defaults sends none.")
             }
             .foregroundStyle(.secondary)
         }
@@ -393,7 +394,7 @@ struct ConnectionThinkingTab: View {
             }
             Section("What goooeee sends to \(draft.engine.displayName)") {
                 ForEach(ThinkingLevel.allCases.filter { $0 != .default }) { level in
-                    ThinkingLevelRow(level: level, translation: translation(for: level))
+                    ThinkingLevelRow(label: profile.thinkingControl.label(for: level), translation: translation(for: level))
                 }
             }
             modelSection
@@ -454,16 +455,17 @@ struct ConnectionThinkingTab: View {
         if let soft = control.softSwitch, soft.count == 2 { parts.append("\(soft[0]) / \(soft[1])") }
         if control.reasoningEffort { parts.append("reasoning_effort") }
         if control.alwaysThinks { parts.append("always thinks") }
+        if control.offIsMinimal { parts.append("Off only lowers the effort") }
         return parts.isEmpty ? "Unknown" : parts.joined(separator: ", ")
     }
 }
 
 private struct ThinkingLevelRow: View {
-    var level: ThinkingLevel
+    var label: String
     var translation: String
 
     var body: some View {
-        LabeledContent(level.label) {
+        LabeledContent(label) {
             Text(translation)
                 .font(.system(.callout, design: .monospaced))
                 .multilineTextAlignment(.trailing)

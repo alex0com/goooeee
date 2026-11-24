@@ -180,6 +180,11 @@ final class WorkspaceModel {
     // MARK: Derived
 
     var profile: ModelProfile {
+        app.profiles.resolve(modelID: workspace.modelID, explicitID: workspace.profileID ?? connection.profileID)
+    }
+
+    /// The profile the connection alone would use, shown as the workspace picker's default.
+    var connectionProfile: ModelProfile {
         app.profiles.resolve(modelID: workspace.modelID, explicitID: connection.profileID)
     }
 
@@ -208,6 +213,7 @@ final class WorkspaceModel {
             workspace: workspace.overrides,
             chat: conversation?.overrides ?? SettingsOverrides(),
             profile: profile,
+            workspaceProfileID: workspace.profileID,
             serverDefaults: capabilities.defaultSampling
         ).resolve()
     }

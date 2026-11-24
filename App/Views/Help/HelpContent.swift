@@ -179,10 +179,10 @@ extension HelpTopic {
                 "**This chat:** the inspector with **This Chat** selected.",
                 "**The workspace:** the inspector with **Workspace** selected.",
                 "**The connection:** its Model & Sampling tab.",
-                "**The model profile:** recommended values for the model family, from the model card (Settings → Profiles). Built-in profiles can be edited (a copy replaces them) or deleted; the ••• menu restores deleted ones.",
+                "**The model profile:** recommended values for the model family, from the model card (Settings → Profiles). They're sent only when the connection or the workspace (the inspector's **Profile** menu) picks the profile, or when the inspector's profile values switch is on for the workspace or chat; an auto-detected profile only sets how reasoning is read. **Server defaults** is a profile that sends nothing. Built-in profiles can be edited (a copy replaces them) or deleted; the ••• menu restores deleted ones.",
                 "**The server's defaults:** shown, but not sent; the server applies them itself.",
             ]),
-            .text("The server's defaults come before the model profile unless the connection chooses **Model profile, then server**. Thinking uses the same order without the last two. Next to each value, a badge shows where it comes from: chat, workspace, connection, profile or server."),
+            .text("The server's defaults come before the model profile unless the connection chooses **Model profile, then server**. Thinking uses the same order without the last two. Next to each value, a badge shows where it comes from: chat, workspace, connection, profile or server. Above the values, the inspector lists exactly what the next request sends, thinking fields included. The profile's thinking switch and reasoning format apply whether or not its sampling is on. Some models can't stop thinking entirely; their profiles show **Off (minimal)**, which asks for the lowest effort."),
             .heading("App settings"),
             .text("**goooeee → Settings** (⌘,) holds preferences that apply to every window: fonts and text size (⌘+, ⌘−, ⌘0), the send key, how thinking is shown, attachments, tools and MCP, the terminal, model profiles, and advanced options. **Advanced → Reset All Settings** restores the defaults and keeps your connections, workspaces, chats and MCP servers."),
         ]

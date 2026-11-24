@@ -94,14 +94,13 @@ struct InspectorView: View {
 
     private var samplingSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Sampling").sectionHeader()
-                Spacer()
-                Text(model.profile.displayName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .help("Model profile used for recommended values")
-            }
+            Text("Sampling").sectionHeader()
+            profileSamplingRow
+            Text(sentSummary)
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
             SamplingEditor(
                 values: overrides.sampling,
                 effective: effective,
@@ -110,17 +109,63 @@ struct InspectorView: View {
         }
     }
 
+    /// Switches the profile's recommended values on or off for the layer being edited.
+    @ViewBuilder
+    private var profileSamplingRow: some View {
+        let profile = model.profile
+        HStack {
+            if profile.hasSampling {
+                Toggle("\(profile.displayName) sampling", isOn: Binding(
+                    get: { effective?.usesProfileSampling ?? false },
+                    set: { overrides.wrappedValue.profileSampling = $0 }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .help("Send the sampling the model profile recommends for values not set below. Off: the server's own defaults apply. The profile's thinking switch and reasoning format apply either way.")
+            } else {
+                Text("\(profile.displayName) has no sampling values")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .help("This profile recommends no sampling values; the server's own defaults apply.")
+            }
+            Spacer()
+            if overrides.wrappedValue.profileSampling != nil {
+                Button("Inherit") { overrides.wrappedValue.profileSampling = nil }
+                    .controlSize(.small)
+                    .help("Use the setting from \(effectiveScope == .chat ? "the workspace or connection" : "the connection")")
+            } else if profile.hasSampling, let effective, effective.profileSamplingSource != nil || effective.usesProfileSampling {
+                SourceBadge(source: effective.profileSamplingSource ?? (model.workspace.profileID != nil ? .workspace : .connection))
+            }
+        }
+    }
+
+    /// The thinking and sampling fields the request carries, by their wire names.
+    private var sentSummary: String {
+        guard let effective else { return "" }
+        let fields = effective.sentFields(engine: model.connection.engine)
+        let sampling = fields.sampling.isEmpty
+            ? "no sampling values (server defaults)"
+            : fields.sampling.joined(separator: ", ")
+        return "Sends " + (fields.thinking + [sampling]).joined(separator: "; ")
+    }
+
     // MARK: Thinking
 
     private var thinkingSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Thinking").sectionHeader()
             HStack {
-                ThinkingPicker(level: overrides.thinking, inherited: inheritedThinking)
+                ThinkingPicker(level: overrides.thinking, inherited: inheritedThinking, control: model.profile.thinkingControl)
                 Spacer()
                 if let source = effective?.thinkingSource {
                     SourceBadge(source: source)
                 }
+            }
+            if model.profile.thinkingControl.offIsMinimal {
+                Text("\(model.profile.displayName) can't turn thinking off: Off asks for the lowest effort, and the model still writes a short thought.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if model.canStopReasoning {
                 Text("While the model thinks, Stop Thinking in the chat ends the reasoning and moves on to the answer.")
@@ -188,6 +233,7 @@ private struct ModelSection: View {
                     .controlSize(.small)
             }
             capabilityRow
+            profilePicker
             HStack {
                 Text(model.connection.name)
                     .font(.caption)
@@ -210,6 +256,28 @@ private struct ModelSection: View {
             list.append(RemoteModel(id: current))
         }
         return list
+    }
+
+    /// The workspace's model profile: the connection's choice, Server defaults, or any profile.
+    private var profilePicker: some View {
+        Picker("Profile", selection: Binding(
+            get: { model.workspace.profileID.flatMap { model.app.profiles.profile(id: $0)?.id } },
+            set: { id in model.updateWorkspace { $0.profileID = id } }
+        )) {
+            Text(connectionDefaultLabel).tag(String?.none)
+            Text(ModelProfile.serverDefaults.displayName).tag(Optional(ModelProfile.serverDefaults.id))
+            Divider()
+            ForEach(model.app.profiles.all) { profile in
+                Text(profile.displayName + (profile.isCustom ? " (custom)" : "")).tag(Optional(profile.id))
+            }
+        }
+        .controlSize(.small)
+        .help("Reasoning format, thinking switch and recommended sampling for this workspace. Picking a profile here sends its sampling; Server defaults sends none.")
+    }
+
+    private var connectionDefaultLabel: String {
+        let name = model.connectionProfile.displayName
+        return model.connection.profileID == nil ? "Auto-detect (\(name))" : "Connection (\(name))"
     }
 
     private var capabilityRow: some View {

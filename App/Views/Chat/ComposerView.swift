@@ -136,7 +136,7 @@ struct ComposerView: View {
             if model.supportsTools {
                 ToolsMenu(model: model, conversationID: controller.id)
             }
-            ThinkingPicker(level: thinkingBinding, inherited: inheritedThinking, compact: true)
+            ThinkingPicker(level: thinkingBinding, inherited: inheritedThinking, control: model.profile.thinkingControl, compact: true)
                 .disabled(model.profile.reasoning == .none && model.connection.engine != .anthropic)
             Spacer(minLength: 8)
             liveStatus

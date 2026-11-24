@@ -23,6 +23,24 @@ private let legacyProfiles: [ModelProfile] = [
     ),
 ]
 
+/// A user's custom Inkling 2 Mini profile, with sampling that the switch has to leave out.
+private let inklingProfileJSON = #"""
+{
+  "displayName" : "Inkling 2 Mini",
+  "id" : "inkling-2-mini",
+  "match" : ["inkling[-_ ]?2[-_ ]?mini"],
+  "reasoning" : { "close" : "<|end_message|>", "format" : "tags", "mayStartInside" : false, "open" : "<|content_thinking|>" },
+  "sampling" : { "standard" : { "min_p" : 0, "temperature" : 1, "top_k" : 0, "top_p" : 1 } },
+  "thinkingControl" : {
+    "chatTemplateKwarg" : "reasoning_effort",
+    "chatTemplateValues" : { "high" : "high", "low" : "low", "max" : "max", "medium" : "medium", "off" : "none" },
+    "offIsMinimal" : true
+  },
+  "tools" : true,
+  "vision" : true
+}
+"""#
+
 /// The bundled profiles followed by the legacy fixtures, so bundled patterns still win.
 private let registry = ProfileRegistry(builtIn: ProfileRegistry.loadBundledProfiles() + legacyProfiles)
 private let bundled = ProfileRegistry.bundled()
@@ -268,6 +286,7 @@ struct SettingsResolverTests {
     @Test func precedenceAndProvenance() throws {
         var connection = ServerConnection.preset(.llamaCpp)
         connection.defaultsPolicy = .profileFirst
+        connection.profileID = "qwen3"
         connection.sampling[.topK] = .int(30)
         let profile = registry.profile(id: "qwen3")!
         let resolver = SettingsResolver(
@@ -290,8 +309,9 @@ struct SettingsResolverTests {
     }
 
     @Test func serverFirstPolicy() throws {
-        let connection = ServerConnection.preset(.llamaCpp)
+        var connection = ServerConnection.preset(.llamaCpp)
         #expect(connection.defaultsPolicy == .serverFirst, "new connections trust the server's defaults")
+        connection.profileID = "qwen3"
         let resolver = SettingsResolver(connection: connection, profile: registry.profile(id: "qwen3")!,
                                         serverDefaults: SamplingSettings([.temperature: .double(0.8)]))
         let effective = try resolver.resolve()
@@ -302,6 +322,7 @@ struct SettingsResolverTests {
     @Test func thinkingSelectsProfilePreset() throws {
         let profile = registry.profile(id: "qwen3")!
         var connection = ServerConnection.preset(.vllm)
+        connection.profileID = "qwen3"
         connection.thinking = ThinkingSettings(level: .off)
         let off = try SettingsResolver(connection: connection, profile: profile).resolve()
         #expect(off[.temperature]?.value == .double(0.7))
@@ -309,6 +330,89 @@ struct SettingsResolverTests {
         #expect(on.thinking == .high)
         #expect(on.thinkingSource == .chat)
         #expect(on[.temperature]?.value == .double(0.6))
+    }
+
+    @Test func autoDetectedProfileSendsNoSampling() throws {
+        let connection = ServerConnection.preset(.mlxLM)
+        let profile = registry.profile(id: "qwen3")!
+        let effective = try SettingsResolver(connection: connection, profile: profile).resolve()
+        #expect(effective.usesProfileSampling == false)
+        #expect(effective.profileSamplingSource == nil)
+        #expect(effective.sentSampling.isEmpty)
+        #expect(effective.profile.id == "qwen3", "the detected profile still sets the reasoning format")
+    }
+
+    @Test func profileSamplingSwitchLayers() throws {
+        var connection = ServerConnection.preset(.mlxLM)
+        let profile = registry.profile(id: "qwen3")!
+        let workspaceOn = try SettingsResolver(
+            connection: connection, workspace: SettingsOverrides(profileSampling: true), profile: profile
+        ).resolve()
+        #expect(workspaceOn.usesProfileSampling)
+        #expect(workspaceOn.profileSamplingSource == .workspace)
+        #expect(workspaceOn[.topP]?.source == .profile)
+
+        connection.profileID = "qwen3"
+        let chatOff = try SettingsResolver(
+            connection: connection,
+            workspace: SettingsOverrides(profileSampling: true),
+            chat: SettingsOverrides(profileSampling: false),
+            profile: profile
+        ).resolve()
+        #expect(chatOff.usesProfileSampling == false)
+        #expect(chatOff.profileSamplingSource == .chat)
+        #expect(chatOff.sentSampling.isEmpty)
+    }
+
+    @Test func workspaceProfileChoiceSendsItsSampling() throws {
+        var connection = ServerConnection.preset(.mlxLM)
+        connection.profileID = ModelProfile.serverDefaults.id
+        let profile = registry.resolve(modelID: "Qwen/Qwen3-8B", explicitID: "qwen3")
+        let effective = try SettingsResolver(connection: connection, profile: profile, workspaceProfileID: "qwen3").resolve()
+        #expect(effective.usesProfileSampling)
+        #expect(effective[.topP]?.source == .profile)
+    }
+
+    @Test func serverDefaultsProfileSendsNothing() throws {
+        var connection = ServerConnection.preset(.vllm)
+        connection.profileID = ModelProfile.serverDefaults.id
+        let profile = registry.resolve(modelID: "Qwen/Qwen3-8B", explicitID: connection.profileID)
+        #expect(profile == .serverDefaults)
+        #expect(profile.hasSampling == false)
+        let effective = try SettingsResolver(connection: connection, profile: profile).resolve()
+        #expect(effective.sentSampling.isEmpty)
+    }
+
+    /// The user's Inkling 2 Mini profile: turning its sampling off must leave the thinking switch alone.
+    @Test(arguments: [
+        (ThinkingLevel.off, "none"), (.low, "low"), (.medium, "medium"), (.high, "high"), (.max, "max"),
+    ])
+    func profileSamplingOffKeepsThinkingControl(level: ThinkingLevel, effort: String) throws {
+        let profile = try ModelProfile.decode(json: inklingProfileJSON)
+        var connection = ServerConnection.preset(.genericOpenAI)
+        connection.profileID = profile.id
+        let effective = try SettingsResolver(
+            connection: connection,
+            chat: SettingsOverrides(thinking: level, profileSampling: false),
+            profile: profile
+        ).resolve()
+        #expect(effective.usesProfileSampling == false)
+        let request = try OpenAIRequestBuilder(connection: connection, apiKey: nil)
+            .body(for: ChatRequest(model: "Inkling 2 Mini", messages: [.text(.user, "who are you")], settings: effective))
+        #expect(request["chat_template_kwargs"]?["reasoning_effort"] == .string(effort))
+        for key in ["temperature", "top_p", "top_k", "min_p"] { #expect(request[key] == nil) }
+
+        let fields = effective.sentFields(engine: .genericOpenAI)
+        #expect(fields.thinking == ["chat_template_kwargs.reasoning_effort \"\(effort)\""])
+        #expect(fields.sampling.isEmpty)
+    }
+
+    @Test func offIsMinimalOnlyChangesTheLabel() throws {
+        let profile = try ModelProfile.decode(json: inklingProfileJSON)
+        #expect(profile.thinkingControl.offIsMinimal)
+        #expect(profile.thinkingControl.label(for: .off) == "Off (minimal)")
+        #expect(profile.thinkingControl.label(for: .high) == "High")
+        #expect(ThinkingControl().label(for: .off) == "Off")
     }
 
     @Test func systemPromptAndExtraJSON() throws {
@@ -389,6 +493,15 @@ struct ModelProfileTests {
         #expect(local.match(modelID: "Kimi-K2-Thinking")?.id == "kimi-k2")
         local.setHiddenBuiltInIDs([])
         #expect(local.match(modelID: "Kimi-K2-Thinking")?.id == "kimi-k2-thinking")
+    }
+
+    @Test func profileJSONErrorsPointAtTheProblem() throws {
+        let curly = "{\n  \"id\" : \"inkling2-custom\u{201D},\n  \"match\": []\n}"
+        #expect(throws: ProfileJSONError.curlyQuote(line: 2, column: 26)) { try ModelProfile.decode(json: curly) }
+        #expect(throws: ProfileJSONError.invalidProfile("“id” is missing at the top level.")) {
+            try ModelProfile.decode(json: "{\"displayName\": \"X\"}")
+        }
+        #expect(try ModelProfile.decode(json: "{\"id\": \"x\"}").displayName == "x")
     }
 
     @Test func bundledProfilesDecode() {

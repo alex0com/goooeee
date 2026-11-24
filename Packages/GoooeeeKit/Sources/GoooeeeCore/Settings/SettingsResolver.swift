@@ -69,6 +69,10 @@ public struct EffectiveSettings: Sendable, Hashable {
     public var systemPromptSource: SettingSource?
     public var extraBody: JSONValue?
     public var profile: ModelProfile
+    /// Whether the profile's recommended sampling fills in unset values.
+    public var usesProfileSampling: Bool
+    /// The layer that switched profile sampling on or off; `nil` = the connection's profile choice.
+    public var profileSamplingSource: SettingSource?
 
     public init(
         sampling: [SamplingKey: ResolvedValue] = [:],
@@ -77,7 +81,9 @@ public struct EffectiveSettings: Sendable, Hashable {
         systemPrompt: String? = nil,
         systemPromptSource: SettingSource? = nil,
         extraBody: JSONValue? = nil,
-        profile: ModelProfile = .generic
+        profile: ModelProfile = .generic,
+        usesProfileSampling: Bool = false,
+        profileSamplingSource: SettingSource? = nil
     ) {
         self.sampling = sampling
         self.thinking = thinking
@@ -86,6 +92,8 @@ public struct EffectiveSettings: Sendable, Hashable {
         self.systemPromptSource = systemPromptSource
         self.extraBody = extraBody
         self.profile = profile
+        self.usesProfileSampling = usesProfileSampling
+        self.profileSamplingSource = profileSamplingSource
     }
 
     /// Values that go into the request.
@@ -94,6 +102,34 @@ public struct EffectiveSettings: Sendable, Hashable {
     }
 
     public subscript(key: SamplingKey) -> ResolvedValue? { sampling[key] }
+}
+
+extension EffectiveSettings {
+    /// What a request to `engine` carries for thinking and sampling, as `name value` lines, using the
+    /// same translation as the request builders. Shown in the inspector.
+    public func sentFields(engine: EngineKind) -> (thinking: [String], sampling: [String]) {
+        let capabilities = engine.capabilities
+        let translation = ThinkingTranslator.translate(level: thinking, profile: profile, engine: engine)
+        var thinkingFields: [String] = []
+        for (key, value) in translation.body.sorted(by: { $0.key < $1.key }) {
+            if case .object(let nested) = value {
+                for (inner, innerValue) in nested.sorted(by: { $0.key < $1.key }) {
+                    thinkingFields.append("\(key).\(inner) \(innerValue.encodedString())")
+                }
+            } else {
+                thinkingFields.append("\(key) \(value.encodedString())")
+            }
+        }
+        if let suffix = translation.systemPromptSuffix { thinkingFields.append("system prompt + \(suffix)") }
+
+        let sent = sentSampling
+        let samplingFields = SamplingKey.displayOrder.compactMap { key -> String? in
+            guard capabilities.samplingKeys.contains(key), let value = sent[key] else { return nil }
+            if key == .maxTokens, case .int(let count) = value.normalized(for: key), count <= 0 { return nil }
+            return "\(capabilities.wireName(for: key)) \(value.displayString)"
+        }
+        return (thinkingFields, samplingFields)
+    }
 }
 
 public enum SettingsError: Error, LocalizedError, Equatable {
@@ -112,6 +148,8 @@ public struct SettingsResolver: Sendable {
     public var workspace: SettingsOverrides
     public var chat: SettingsOverrides
     public var profile: ModelProfile
+    /// The workspace's profile choice, which takes the place of the connection's.
+    public var workspaceProfileID: String?
     public var serverDefaults: SamplingSettings
 
     public init(
@@ -119,12 +157,14 @@ public struct SettingsResolver: Sendable {
         workspace: SettingsOverrides = SettingsOverrides(),
         chat: SettingsOverrides = SettingsOverrides(),
         profile: ModelProfile,
+        workspaceProfileID: String? = nil,
         serverDefaults: SamplingSettings = SamplingSettings()
     ) {
         self.connection = connection
         self.workspace = workspace
         self.chat = chat
         self.profile = profile
+        self.workspaceProfileID = workspaceProfileID
         self.serverDefaults = serverDefaults
     }
 
@@ -143,8 +183,21 @@ public struct SettingsResolver: Sendable {
             result.thinkingSource = .connection
         }
 
+        // Profile sampling: chat → workspace → on only when the workspace or connection picked this profile.
+        // An auto-detected profile still sets the reasoning format, but its sampling is a guess
+        // from the model name, so it isn't sent unless switched on.
+        if let enabled = chat.profileSampling {
+            result.usesProfileSampling = enabled
+            result.profileSamplingSource = .chat
+        } else if let enabled = workspace.profileSampling {
+            result.usesProfileSampling = enabled
+            result.profileSamplingSource = .workspace
+        } else {
+            result.usesProfileSampling = (workspaceProfileID ?? connection.profileID) == profile.id
+        }
+
         // Sampling.
-        let profileValues = profile.sampling.settings(thinking: result.thinking)
+        let profileValues = result.usesProfileSampling ? profile.sampling.settings(thinking: result.thinking) : SamplingSettings()
         let userLayers: [(SettingSource, SamplingSettings)] = [
             (.chat, chat.sampling),
             (.workspace, workspace.sampling),

@@ -24,16 +24,25 @@ public struct SettingsOverrides: Codable, Sendable, Hashable {
     public var thinking: ThinkingLevel?
     public var systemPrompt: String?
     public var extraBodyJSON: String?
+    /// Send the model profile's recommended sampling. `nil` = inherit (on only when the profile was picked, not auto-detected).
+    public var profileSampling: Bool?
 
-    public init(sampling: SamplingSettings = SamplingSettings(), thinking: ThinkingLevel? = nil, systemPrompt: String? = nil, extraBodyJSON: String? = nil) {
+    public init(
+        sampling: SamplingSettings = SamplingSettings(),
+        thinking: ThinkingLevel? = nil,
+        systemPrompt: String? = nil,
+        extraBodyJSON: String? = nil,
+        profileSampling: Bool? = nil
+    ) {
         self.sampling = sampling
         self.thinking = thinking
         self.systemPrompt = systemPrompt
         self.extraBodyJSON = extraBodyJSON
+        self.profileSampling = profileSampling
     }
 
     public var isEmpty: Bool {
-        sampling.isEmpty && thinking == nil && systemPrompt == nil && extraBodyJSON == nil
+        sampling.isEmpty && thinking == nil && systemPrompt == nil && extraBodyJSON == nil && profileSampling == nil
     }
 }
 
@@ -43,6 +52,8 @@ public struct Workspace: Identifiable, Codable, Sendable, Hashable {
     public var name: String
     public var connectionID: UUID
     public var modelID: String?
+    /// Model profile for this workspace; `nil` = the connection's choice.
+    public var profileID: String?
     public var overrides: SettingsOverrides
     public var tools: ToolSelection
     /// Working directory for the terminal, launch command, MCP roots and llama.cpp server tools.
@@ -60,6 +71,7 @@ public struct Workspace: Identifiable, Codable, Sendable, Hashable {
         name: String,
         connectionID: UUID,
         modelID: String? = nil,
+        profileID: String? = nil,
         overrides: SettingsOverrides = SettingsOverrides(),
         tools: ToolSelection = ToolSelection(),
         workingDirectory: String? = nil,
@@ -75,6 +87,7 @@ public struct Workspace: Identifiable, Codable, Sendable, Hashable {
         self.name = name
         self.connectionID = connectionID
         self.modelID = modelID
+        self.profileID = profileID
         self.overrides = overrides
         self.tools = tools
         self.workingDirectory = workingDirectory

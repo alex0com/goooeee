@@ -59,22 +59,29 @@ public struct ThinkingControl: Codable, Sendable, Hashable {
     public var reasoningEffort: Bool
     /// Model can't turn thinking off (always thinks).
     public var alwaysThinks: Bool
+    /// Off is still sent, but the template only lowers the effort, so the model writes a short thought
+    /// (e.g. Inkling's `reasoning_effort: "none"` becomes "Thinking effort level: 0"). Only changes labels.
+    public var offIsMinimal: Bool
 
     public init(
         chatTemplateKwarg: String? = nil,
         chatTemplateValues: [String: JSONValue]? = nil,
         softSwitch: [String]? = nil,
         reasoningEffort: Bool = false,
-        alwaysThinks: Bool = false
+        alwaysThinks: Bool = false,
+        offIsMinimal: Bool = false
     ) {
         self.chatTemplateKwarg = chatTemplateKwarg
         self.chatTemplateValues = chatTemplateValues
         self.softSwitch = softSwitch
         self.reasoningEffort = reasoningEffort
         self.alwaysThinks = alwaysThinks
+        self.offIsMinimal = offIsMinimal
     }
 
-    private enum CodingKeys: String, CodingKey { case chatTemplateKwarg, chatTemplateValues, softSwitch, reasoningEffort, alwaysThinks }
+    private enum CodingKeys: String, CodingKey {
+        case chatTemplateKwarg, chatTemplateValues, softSwitch, reasoningEffort, alwaysThinks, offIsMinimal
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -83,6 +90,12 @@ public struct ThinkingControl: Codable, Sendable, Hashable {
         softSwitch = try container.decodeIfPresent([String].self, forKey: .softSwitch)
         reasoningEffort = try container.decodeIfPresent(Bool.self, forKey: .reasoningEffort) ?? false
         alwaysThinks = try container.decodeIfPresent(Bool.self, forKey: .alwaysThinks) ?? false
+        offIsMinimal = try container.decodeIfPresent(Bool.self, forKey: .offIsMinimal) ?? false
+    }
+
+    /// The level's name in menus: "Off (minimal)" when the model can't fully stop thinking.
+    public func label(for level: ThinkingLevel) -> String {
+        level == .off && offIsMinimal ? "Off (minimal)" : level.label
     }
 
     /// Keys accepted in `chatTemplateValues`.
@@ -198,6 +211,20 @@ public struct ModelProfile: Codable, Sendable, Hashable, Identifiable {
     /// Profile used when nothing matches: detect reasoning tags, send no sampling values.
     public static let generic = ModelProfile(id: "generic", displayName: "Generic", match: [], reasoning: .auto)
 
+    /// No profile at all: plain OpenAI-style requests with no sampling values, so the server uses its own defaults.
+    public static let serverDefaults = ModelProfile(
+        id: "server-defaults",
+        displayName: "Server defaults",
+        match: [],
+        reasoning: .auto,
+        source: "Sends no sampling values; the server applies its own defaults."
+    )
+
+    /// Whether the profile recommends any sampling values.
+    public var hasSampling: Bool {
+        [sampling.thinking, sampling.nonThinking, sampling.standard].contains { !($0?.isEmpty ?? true) }
+    }
+
     public func matches(_ modelID: String) -> Bool {
         for pattern in match {
             guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
@@ -205,6 +232,58 @@ public struct ModelProfile: Codable, Sendable, Hashable, Identifiable {
             if regex.firstMatch(in: modelID, range: range) != nil { return true }
         }
         return false
+    }
+}
+
+/// Why profile JSON couldn't be read, in terms the profile editor can show.
+public enum ProfileJSONError: Error, LocalizedError, Equatable {
+    case curlyQuote(line: Int, column: Int)
+    case invalidJSON(String)
+    case invalidProfile(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .curlyQuote(let line, let column):
+            "Curly quote (“ or ”) at line \(line), column \(column). JSON needs straight quotes (\")."
+        case .invalidJSON(let message): "Not valid JSON: \(message)"
+        case .invalidProfile(let message): "Not a valid profile: \(message)"
+        }
+    }
+}
+
+extension ModelProfile {
+    /// Decodes one profile from editor text, with an error that points at the problem.
+    public static func decode(json text: String) throws -> ModelProfile {
+        let data = Data(text.utf8)
+        do {
+            _ = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            if let index = text.firstIndex(where: { $0 == "\u{201C}" || $0 == "\u{201D}" }) {
+                let before = text[..<index]
+                let line = before.filter(\.isNewline).count + 1
+                let column = before.distance(from: before.lastIndex(where: \.isNewline).map { before.index(after: $0) } ?? before.startIndex, to: before.endIndex) + 1
+                throw ProfileJSONError.curlyQuote(line: line, column: column)
+            }
+            throw ProfileJSONError.invalidJSON((error as NSError).userInfo[NSDebugDescriptionErrorKey] as? String ?? error.localizedDescription)
+        }
+        do {
+            return try JSONDecoder().decode(ModelProfile.self, from: data)
+        } catch let error as DecodingError {
+            throw ProfileJSONError.invalidProfile(describe(error))
+        }
+    }
+
+    private static func describe(_ error: DecodingError) -> String {
+        func path(_ context: DecodingError.Context) -> String {
+            let keys = context.codingPath.map { $0.intValue.map { "[\($0)]" } ?? $0.stringValue }
+            return keys.isEmpty ? "the top level" : keys.joined(separator: ".")
+        }
+        switch error {
+        case .keyNotFound(let key, let context): return "“\(key.stringValue)” is missing at \(path(context))."
+        case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+            return "\(path(context)): \(context.debugDescription)"
+        @unknown default: return error.localizedDescription
+        }
     }
 }
 
@@ -265,8 +344,9 @@ public struct ProfileRegistry: Sendable {
         builtIn.contains { $0.id == id }
     }
 
+    /// A profile in effect by id, including the Server defaults pseudo-profile.
     public func profile(id: String) -> ModelProfile? {
-        all.first { $0.id == id }
+        id == ModelProfile.serverDefaults.id ? .serverDefaults : all.first { $0.id == id }
     }
 
     /// First profile whose patterns match the model ID; custom profiles are checked first.
