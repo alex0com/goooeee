@@ -73,6 +73,8 @@ public struct EffectiveSettings: Sendable, Hashable {
     public var usesProfileSampling: Bool
     /// The layer that switched profile sampling on or off; `nil` = the connection's profile choice.
     public var profileSamplingSource: SettingSource?
+    /// Options for image models, with the defaults filled in.
+    public var image: ImageOptions
 
     public init(
         sampling: [SamplingKey: ResolvedValue] = [:],
@@ -83,7 +85,8 @@ public struct EffectiveSettings: Sendable, Hashable {
         extraBody: JSONValue? = nil,
         profile: ModelProfile = .generic,
         usesProfileSampling: Bool = false,
-        profileSamplingSource: SettingSource? = nil
+        profileSamplingSource: SettingSource? = nil,
+        image: ImageOptions = .defaults
     ) {
         self.sampling = sampling
         self.thinking = thinking
@@ -94,6 +97,7 @@ public struct EffectiveSettings: Sendable, Hashable {
         self.profile = profile
         self.usesProfileSampling = usesProfileSampling
         self.profileSamplingSource = profileSamplingSource
+        self.image = image
     }
 
     /// Values that go into the request.
@@ -244,6 +248,9 @@ public struct SettingsResolver: Sendable {
             }
         }
         result.extraBody = extra
+
+        // Image options: chat → workspace → defaults, field by field.
+        result.image = (chat.image ?? ImageOptions()).merged(over: (workspace.image ?? ImageOptions()).merged(over: .defaults))
         return result
     }
 }

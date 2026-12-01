@@ -24,6 +24,7 @@
 		400FDDE891A583D34D071BEE /* ConnectionEditorTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3121344581042EB00B095E /* ConnectionEditorTabs.swift */; };
 		4CF8540F0CDA7F4B40300ED5 /* PromptTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CDD76958303380AD05A5E82 /* PromptTextView.swift */; };
 		4D0DDE618DCB39FD3D9FBC60 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6F3F15877D569847F61EE853 /* Assets.xcassets */; };
+		4ECC736994B1335182DA8FAB /* ImageCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2CF25B27D23670FDEA1B20 /* ImageCells.swift */; };
 		4FA025B4F5CB94E05E3C3A44 /* GoooeeeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7627EFCDBB867DD3AED0DA4A /* GoooeeeApp.swift */; };
 		500FF69FB436122341C51B2B /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8471BD0F4A3679C30CF8AA4 /* SettingsStore.swift */; };
 		552C1F366DCB631EEDF0C2CA /* SwiftMath in Frameworks */ = {isa = PBXBuildFile; productRef = 658C0372355C39BFA51FDAA8 /* SwiftMath */; };
@@ -82,6 +83,7 @@
 		21961DDA2A28E11318E48D8E /* TranscriptCellView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptCellView.swift; sourceTree = "<group>"; };
 		37122490701CD2621D8B8CAD /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		4715AB4C675438D024BE3C0F /* HelpContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpContent.swift; sourceTree = "<group>"; };
+		4A2CF25B27D23670FDEA1B20 /* ImageCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageCells.swift; sourceTree = "<group>"; };
 		4D393CEC6784A9E4594BC9FD /* TranscriptViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptViewController.swift; sourceTree = "<group>"; };
 		5AEA6A25397CC64C9FAA2418 /* AttachmentLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentLoader.swift; sourceTree = "<group>"; };
 		5E3121344581042EB00B095E /* ConnectionEditorTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionEditorTabs.swift; sourceTree = "<group>"; };
@@ -227,6 +229,7 @@
 				1319A697416DB2AF3A6EF4EF /* CodeHighlighter.swift */,
 				02513E07A91EE2C4821D1D23 /* ContentCells.swift */,
 				EF7441437916C92F21C72B41 /* HTMLPreview.swift */,
+				4A2CF25B27D23670FDEA1B20 /* ImageCells.swift */,
 				18400F1C94126BAC427DB6F5 /* MarkdownRenderer.swift */,
 				F7E0B8EC2F0720BB6475B82E /* MathRenderer.swift */,
 				0F815A862B7F41F4EE5E0F56 /* MessageCells.swift */,
@@ -473,6 +476,7 @@
 				D2950F785BF9E02DFA967762 /* HTMLPreview.swift in Sources */,
 				73EF3306ADD0D9FAC2EBCB51 /* HelpContent.swift in Sources */,
 				5CF5EE121FF20B1C1A001ADC /* HelpView.swift in Sources */,
+				4ECC736994B1335182DA8FAB /* ImageCells.swift in Sources */,
 				E15381EE5F237BE460131636 /* InspectorView.swift in Sources */,
 				5531FE1511B11FD61ADE816B /* KeychainSecretStore.swift in Sources */,
 				A6380B7AD07F7F9174D8FA2A /* MCPServerDetail.swift in Sources */,

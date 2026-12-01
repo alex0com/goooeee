@@ -38,11 +38,15 @@ struct InspectorView: View {
                 ModelSection(model: model)
                 Divider()
                 scopePicker
-                samplingSection
-                thinkingSection
-                systemPromptSection
-                Divider()
-                ToolsSection(model: model, conversation: effectiveScope == .chat ? conversation : nil)
+                if let imageModel = model.imageModel {
+                    imageSection(imageModel)
+                } else {
+                    samplingSection
+                    thinkingSection
+                    systemPromptSection
+                    Divider()
+                    ToolsSection(model: model, conversation: effectiveScope == .chat ? conversation : nil)
+                }
                 Divider()
                 if let controller = model.selectedController {
                     StatsSection(controller: controller, model: model)
@@ -147,6 +151,45 @@ struct InspectorView: View {
             ? "no sampling values (server defaults)"
             : fields.sampling.joined(separator: ", ")
         return "Sends " + (fields.thinking + [sampling]).joined(separator: "; ")
+    }
+
+    // MARK: Image
+
+    private func imageSection(_ support: ImageModelSupport) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Image").sectionHeader()
+                Spacer()
+                if overrides.wrappedValue.image != nil {
+                    Button("Inherit All") { overrides.wrappedValue.image = nil }
+                        .controlSize(.small)
+                        .help("Use the image settings from \(effectiveScope == .chat ? "the workspace" : "goooeee's defaults")")
+                }
+            }
+            Text(imageSummary(support))
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            ImageOptionsEditor(
+                options: overrides.image,
+                workspace: effectiveScope == .chat ? model.workspace.overrides.image : nil,
+                canEdit: support.canEdit
+            )
+        }
+    }
+
+    /// The fields an image request carries and where it goes.
+    private func imageSummary(_ support: ImageModelSupport) -> String {
+        let options = effective?.image ?? .defaults
+        let fields = options.sentFields.map { "\($0.name) \($0.value)" }
+        var text = "Sends " + (fields.isEmpty ? "the prompt only" : fields.joined(separator: ", ")) + " to /images/generations"
+        if support.canEdit {
+            text += (options.editsPrevious ?? true)
+                ? "; attached images, or the last image in the chat, go to /images/edits"
+                : "; attached images go to /images/edits"
+        }
+        return text
     }
 
     // MARK: Thinking
@@ -282,8 +325,13 @@ private struct ModelSection: View {
 
     private var capabilityRow: some View {
         HStack(spacing: 6) {
-            badge("Vision", on: model.supportsVision)
-            badge("Tools", on: model.supportsTools)
+            if let imageModel = model.imageModel {
+                badge("Makes images", on: true)
+                badge("Edits", on: imageModel.canEdit)
+            } else {
+                badge("Vision", on: model.supportsVision)
+                badge("Tools", on: model.supportsTools)
+            }
             if let context = model.contextLength {
                 Text("\(MetricsFormatter.compactTokens(context)) ctx")
                     .font(.caption2.weight(.medium))
@@ -302,6 +350,144 @@ private struct ModelSection: View {
             .padding(.vertical, 2)
             .background(on ? Color.green.opacity(0.15) : Color.secondary.opacity(0.1), in: Capsule())
             .foregroundStyle(on ? .primary : .secondary)
+    }
+}
+
+// MARK: - Image options
+
+/// Image model options for one layer: set values with controls, or what's inherited with a Set button.
+private struct ImageOptionsEditor: View {
+    @Binding var options: ImageOptions?
+    /// The workspace's options when editing a chat; `nil` when editing the workspace.
+    var workspace: ImageOptions?
+    var canEdit: Bool
+
+    private var current: ImageOptions { options ?? ImageOptions() }
+    /// What applies when this layer doesn't set a field.
+    private var inherited: ImageOptions { (workspace ?? ImageOptions()).merged(over: .defaults) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            row("Size", help: "WIDTHxHEIGHT in pixels, or auto. Models have sizes they support; others may be rejected or rounded.",
+                isSet: current.size != nil, inherited: inherited.size, fromWorkspace: workspace?.size != nil,
+                set: { update { $0.size = inherited.size ?? ImageOptions.defaultSize } }, clear: { update { $0.size = nil } }) {
+                HStack(spacing: 2) {
+                    TextField("1024x1024", text: Binding(get: { current.size ?? "" }, set: { text in update { $0.size = text } }))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 96)
+                        .monospacedDigit()
+                    Menu {
+                        ForEach(ImageOptions.sizePresets, id: \.self) { size in
+                            Button(size) { update { $0.size = size } }
+                        }
+                    } label: {
+                        Image(systemName: "chevron.down")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                }
+            }
+            if let size = current.size, !ImageOptions.isValidSize(size) {
+                Text("Use WIDTHxHEIGHT, e.g. 1024x768, or auto.")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            row("Quality", help: "auto, low, medium or high (OpenAI). Servers that don't know it ignore it.",
+                isSet: current.quality != nil, inherited: inherited.quality, fromWorkspace: workspace?.quality != nil,
+                set: { update { $0.quality = inherited.quality ?? "auto" } }, clear: { update { $0.quality = nil } }) {
+                Picker("", selection: Binding(get: { current.quality ?? "auto" }, set: { value in update { $0.quality = value } })) {
+                    ForEach(ImageOptions.qualities, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            row("Images", help: "How many images each request makes (n).",
+                isSet: current.count != nil, inherited: inherited.count.map(String.init), fromWorkspace: workspace?.count != nil,
+                set: { update { $0.count = inherited.count ?? 1 } }, clear: { update { $0.count = nil } }) {
+                Stepper(value: Binding(get: { current.count ?? 1 }, set: { value in update { $0.count = value } }), in: 1...8) {
+                    Text("\(current.count ?? 1)").monospacedDigit()
+                }
+                .fixedSize()
+            }
+            row("Seed", help: "The same seed and prompt make the same image on servers that support seeds. Not sent: a new image every time.",
+                isSet: current.seed != nil, inherited: inherited.seed.map(String.init), fromWorkspace: workspace?.seed != nil,
+                set: { update { $0.seed = inherited.seed ?? Int.random(in: 0..<Int(Int32.max)) } }, clear: { update { $0.seed = nil } }) {
+                HStack(spacing: 2) {
+                    TextField("", value: Binding(get: { current.seed ?? 0 }, set: { value in update { $0.seed = value } }), format: .number.grouping(.never))
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 96)
+                        .monospacedDigit()
+                    Button {
+                        update { $0.seed = Int.random(in: 0..<Int(Int32.max)) }
+                    } label: {
+                        Image(systemName: "dice")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("New random seed")
+                }
+            }
+            if canEdit {
+                HStack {
+                    Toggle("Follow-ups edit the last image", isOn: Binding(
+                        get: { current.editsPrevious ?? inherited.editsPrevious ?? true },
+                        set: { value in update { $0.editsPrevious = value } }
+                    ))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .help("On: a message without an attached image edits the last image in the chat. Off: every message makes a new image; attach an image to edit it.")
+                    Spacer()
+                    if current.editsPrevious != nil {
+                        revertButton { update { $0.editsPrevious = nil } }
+                    } else if workspace?.editsPrevious != nil {
+                        SourceBadge(source: .workspace)
+                    }
+                }
+            }
+        }
+    }
+
+    private func update(_ change: (inout ImageOptions) -> Void) {
+        var value = current
+        change(&value)
+        options = value.isEmpty ? nil : value
+    }
+
+    private func row<Editor: View>(
+        _ title: String,
+        help: String,
+        isSet: Bool,
+        inherited: String?,
+        fromWorkspace: Bool,
+        set: @escaping () -> Void,
+        clear: @escaping () -> Void,
+        @ViewBuilder editor: () -> Editor
+    ) -> some View {
+        HStack(spacing: 6) {
+            Text(title).help(help)
+            Spacer(minLength: 4)
+            if isSet {
+                editor()
+                revertButton(clear)
+            } else {
+                if let inherited {
+                    Text(inherited).foregroundStyle(.secondary).monospacedDigit()
+                    if fromWorkspace { SourceBadge(source: .workspace) }
+                } else {
+                    Text("not sent").foregroundStyle(.tertiary)
+                }
+                Button("Set", action: set).controlSize(.small)
+            }
+        }
+    }
+
+    private func revertButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "arrow.uturn.backward.circle")
+        }
+        .buttonStyle(.borderless)
+        .help("Use the inherited value")
     }
 }
 

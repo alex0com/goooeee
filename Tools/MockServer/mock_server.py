@@ -16,16 +16,24 @@ user message:
 
 Endpoints: GET /v1/models, /health, /props, /version, /tools; POST /v1/chat/completions,
 /v1/completions, /v1/messages (Anthropic), /tools, /apply-template,
-/v1/chat/completions/control.
+/v1/chat/completions/control, /v1/images/generations, /v1/images/edits.
+
+--image-model NAME lists an image model next to the chat model (reporting its capabilities the
+way some servers do). It answers /v1/images/* with solid-color PNGs of the requested size, red
+for new images and blue for edits, and refuses chat requests.
 
 Usage: python3 mock_server.py --port 8080 --engine llamacpp --tps 80
 """
 import argparse
+import base64
 import json
 import random
+import re
+import struct
 import sys
 import time
 import uuid
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ARGS = None
@@ -94,6 +102,32 @@ def last_user_text(messages):
     return ""
 
 
+def solid_png(width, height, rgb):
+    row = b"\x00" + bytes(rgb) * width
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(row * height)) + chunk(b"IEND", b"")
+
+
+def form_fields(body, content_type):
+    """Text fields of a multipart/form-data body, plus the number of uploaded files."""
+    match = re.search(r"boundary=([^;]+)", content_type or "")
+    if not match:
+        return {}, 0
+    fields, files = {}, 0
+    for part in body.split(b"--" + match.group(1).strip('"').encode()):
+        head, _, value = part.partition(b"\r\n\r\n")
+        name = re.search(rb'name="([^"]+)"', head)
+        if not name:
+            continue
+        if b"filename=" in head:
+            files += 1
+        else:
+            fields[name.group(1).decode()] = value.rstrip(b"\r\n").decode(errors="replace")
+    return fields, files
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -110,9 +144,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def read_json(self):
+    def read_body(self):
         length = int(self.headers.get("Content-Length", "0"))
-        raw = self.rfile.read(length) if length else b"{}"
+        return self.rfile.read(length) if length else b""
+
+    def read_json(self, raw=None):
+        if raw is None:
+            raw = self.read_body()
         try:
             return json.loads(raw or b"{}")
         except json.JSONDecodeError:
@@ -157,7 +195,11 @@ class Handler(BaseHTTPRequestHandler):
                 entry["loaded"] = True
             if ARGS.engine == "llamacpp" and path == "/models":
                 entry["status"] = {"value": "loaded"}
-            self.send_json(200, {"object": "list", "data": [entry]})
+            data = [entry]
+            if ARGS.image_model:
+                data.append({"id": ARGS.image_model, "object": "model", "owned_by": "mock", "created": 0,
+                             "capabilities": {"chat": False, "image_generation": True, "image_edit": True}})
+            self.send_json(200, {"object": "list", "data": data})
         elif path == "/health" and ARGS.engine in ("llamacpp", "vllm", "mlxvlm"):
             self.send_json(200, {"status": "ok"})
         elif path == "/props" and ARGS.engine == "llamacpp":
@@ -183,10 +225,17 @@ class Handler(BaseHTTPRequestHandler):
     # ---- POST ----
     def do_POST(self):
         path = self.path.split("?")[0]
-        body = self.read_json()
+        raw = self.read_body()
         if not self.check_auth():
             return
+        if path in ("/v1/images/generations", "/v1/images/edits"):
+            self.images(path, raw)
+            return
+        body = self.read_json(raw)
         if path == "/v1/chat/completions":
+            if ARGS.image_model and body.get("model") == ARGS.image_model:
+                self.send_json(501, {"error": {"message": "this is an image model: it serves /v1/images/generations and /v1/images/edits and generates no text", "type": "not_implemented_error"}})
+                return
             self.chat(body)
         elif path == "/v1/completions":
             self.completion(body)
@@ -201,6 +250,29 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"success": True})
         else:
             self.send_json(404, {"error": {"message": f"Not found: {path}"}})
+
+    def images(self, path, raw):
+        if path.endswith("edits"):
+            fields, files = form_fields(raw, self.headers.get("Content-Type"))
+            if files == 0:
+                self.send_json(400, {"error": {"message": "image is required"}})
+                return
+            color = (0, 0, 255)
+        else:
+            fields, color = self.read_json(raw), (255, 0, 0)
+        if not str(fields.get("prompt", "")).strip():
+            self.send_json(400, {"error": {"message": "prompt is required"}})
+            return
+        size = str(fields.get("size") or "1024x1024")
+        width, height = (1024, 1024) if size == "auto" else (int(n) for n in size.lower().split("x"))
+        png = base64.b64encode(solid_png(width, height, color)).decode()
+        count = int(fields.get("n") or 1)
+        self.send_json(200, {
+            "created": int(time.time()),
+            "data": [{"b64_json": png, "revised_prompt": fields.get("prompt")} for _ in range(count)],
+            "output_format": "png",
+            "size": f"{width}x{height}",
+        })
 
     def chunk(self, cid, delta=None, finish=None, extra=None):
         payload = {"id": cid, "object": "chat.completion.chunk", "created": int(time.time()), "model": ARGS.model,
@@ -374,6 +446,7 @@ def main():
     parser.add_argument("--vision", action="store_true", help="accept image input")
     parser.add_argument("--server-tools", action="store_true", help="expose llama.cpp /tools")
     parser.add_argument("--api-key", default="", help="require this API key")
+    parser.add_argument("--image-model", default="", help="also list an image model with this name")
     parser.add_argument("--verbose", action="store_true")
     ARGS = parser.parse_args()
     server = ThreadingHTTPServer((ARGS.host, ARGS.port), Handler)

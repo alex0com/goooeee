@@ -13,7 +13,7 @@ struct TranscriptEditState: Equatable {
 
 /// Which cell class renders a row.
 enum TranscriptCellKind: String {
-    case user, editor, header, thinking, prose, code, table, math, tool, progress, notice, footer, hidden
+    case user, editor, header, thinking, prose, code, table, math, images, tool, progress, notice, footer, hidden
 
     var identifier: NSUserInterfaceItemIdentifier {
         NSUserInterfaceItemIdentifier("transcript." + rawValue)
@@ -30,6 +30,7 @@ enum TranscriptCellKind: String {
         case .code: CodeBlockCell(frame: .zero)
         case .table: TableCell(frame: .zero)
         case .math: MathBlockCell(frame: .zero)
+        case .images: GeneratedImagesCell(frame: .zero)
         case .tool: ToolCallCell(frame: .zero)
         case .progress: PromptProgressCell(frame: .zero)
         case .notice: NoticeCell(frame: .zero)
@@ -49,6 +50,7 @@ enum TranscriptCellKind: String {
         case .code: CodeBlockCell.height(for: row, width: width, context: context)
         case .table: TableCell.height(for: row, width: width, context: context)
         case .math: MathBlockCell.height(for: row, width: width, context: context)
+        case .images: GeneratedImagesCell.height(for: row, width: width, context: context)
         case .tool: ToolCallCell.height(for: row, width: width, context: context)
         case .progress: PromptProgressCell.height(for: row, width: width, context: context)
         case .notice: NoticeCell.height(for: row, width: width, context: context)
@@ -86,6 +88,7 @@ final class TranscriptContext {
     private var heights: [String: HeightEntry] = [:]
     private var strings = LRUCache<String, NSAttributedString>(capacity: 800)
     private var thumbnails = LRUCache<UUID, NSImage>(capacity: 200)
+    private var displayImages = LRUCache<UUID, NSImage>(capacity: 24)
     private var tableLayouts = LRUCache<String, MarkdownTableLayout>(capacity: 120)
     private var saveNames: [String: String?] = [:]
     private var themeGeneration = 0
@@ -141,6 +144,8 @@ final class TranscriptContext {
             case .table: return .table
             case .math: return .math
             }
+        case .images:
+            return .images
         case .toolCall:
             return .tool
         case .promptProgress:
@@ -318,6 +323,14 @@ final class TranscriptContext {
         if let cached = thumbnails.value(for: attachment.id) { return cached }
         guard let image = AttachmentLoader.thumbnail(for: attachment, maxSize: TranscriptMetrics.attachmentTile * 2) else { return nil }
         thumbnails.set(image, for: attachment.id)
+        return image
+    }
+
+    /// A generated image at display size (up to 512 points, sharp on Retina).
+    func displayImage(for attachment: Attachment) -> NSImage? {
+        if let cached = displayImages.value(for: attachment.id) { return cached }
+        guard let image = AttachmentLoader.thumbnail(for: attachment, maxSize: 512) else { return nil }
+        displayImages.set(image, for: attachment.id)
         return image
     }
 
@@ -548,6 +561,9 @@ final class TranscriptContext {
             items.append(ClosureMenuItem("Copy Image") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.writeObjects([image])
+            })
+            items.append(ClosureMenuItem("Save Image…") { [weak self] in
+                self?.workspace?.saveFile(data, suggestedName: attachment.name)
             })
         }
         items.append(ClosureMenuItem("Open in Default App") { [weak self] in self?.openInDefaultApp(attachment) })

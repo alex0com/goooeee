@@ -177,6 +177,20 @@ struct IntegrationTests {
         #expect(ConnectionTester.summary(of: last).passed)
     }
 
+    @Test func connectionTesterMakesAnImageForImageModels() async throws {
+        let server = try #require(MockServerProcess(engine: "llamacpp", extra: ["--image-model", "mock-image"]))
+        defer { server.stop() }
+        let tester = ConnectionTester(connection: connection(.llamaCpp, server), apiKey: nil, profiles: .bundled())
+        var last: [ConnectionTestStep] = []
+        for await steps in tester.run(.init(modelID: "mock-image", testVision: true, testToolCalling: true)) { last = steps }
+        #expect(!last.contains { $0.id == .chat })
+        let image = try #require(last.first { $0.id == .image })
+        #expect(image.status == .passed)
+        #expect(image.detail.hasPrefix("1 image, 512×512"))
+        #expect(last.first { $0.id == .vision }?.status == .skipped)
+        #expect(last.first { $0.id == .toolCalling }?.status == .skipped)
+    }
+
     @Test func connectionTesterReportsNoVision() async throws {
         let server = try #require(MockServerProcess(engine: "llamacpp"))
         defer { server.stop() }
@@ -238,5 +252,31 @@ struct IntegrationTests {
         #expect(reply?.text.contains("## Answer") == true)
         #expect(reply?.metrics?.generationSpeed != nil)
         #expect(try await database.conversation(id: conversation.id)?.title == "Hello there")
+    }
+
+    @Test func imageModelAgainstMock() async throws {
+        let server = try #require(MockServerProcess(engine: "generic", extra: ["--image-model", "mock-image", "--api-key", "12345"]))
+        defer { server.stop() }
+        let connection = connection(.genericOpenAI, server)
+        let models = try await OpenAIChatProvider(connection: connection, apiKey: "12345").listModels()
+        let image = try #require(models.first { $0.id == "mock-image" })
+        #expect(image.usesImagesAPI == true)
+        #expect(ImageModelSupport.resolve(model: image, profile: .generic) == ImageModelSupport(canEdit: true))
+        #expect(models.first { $0.id != "mock-image" }?.usesImagesAPI == nil)
+
+        let client = ImageGenerationClient(connection: connection, apiKey: "12345")
+        let generated = try await client.generate(ImageRequest(model: "mock-image", prompt: "a red square", options: ImageOptions(size: "64x48", count: 2)))
+        #expect(generated.count == 2)
+        #expect(generated[0].pixelWidth == 64 && generated[0].pixelHeight == 48)
+        let input = ImageInput(data: generated[0].data, mimeType: generated[0].mimeType, name: "square.png")
+        let edited = try await client.generate(ImageRequest(model: "mock-image", prompt: "make it blue", images: [input], options: ImageOptions(size: "32x32")))
+        #expect(edited.first?.pixelWidth == 32)
+        #expect(edited.first?.data != generated[0].data)
+
+        // Chat requests to the image model fail the way real servers fail.
+        let chat = OpenAIChatProvider(connection: connection, apiKey: "12345")
+        await #expect(throws: InferenceError.self) {
+            _ = try await collect(chat.stream(ChatRequest(model: "mock-image", messages: [.text(.user, "hi")])))
+        }
     }
 }

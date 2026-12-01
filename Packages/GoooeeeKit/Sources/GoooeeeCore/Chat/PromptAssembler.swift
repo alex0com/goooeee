@@ -48,7 +48,7 @@ public enum PromptAssembler {
                 }.last
                 output.append(ChatMessage(
                     role: .assistant,
-                    content: [.text(message.text)],
+                    content: [.text(assistantText(message))],
                     reasoning: reasoning ?? (signature != nil ? message.reasoning : nil),
                     reasoningSignature: signature,
                     toolCalls: message.toolCalls
@@ -64,6 +64,14 @@ public enum PromptAssembler {
         }
         flushToolImages()
         return output
+    }
+
+    /// The reply's text; images an image model made are named, since chat APIs take no images
+    /// in assistant turns.
+    static func assistantText(_ message: Message) -> String {
+        let images = message.attachments.filter(\.isImage).map { "[Generated image “\($0.name)”]" }
+        guard !images.isEmpty else { return message.text }
+        return ([message.text].filter { !$0.isEmpty } + images).joined(separator: "\n")
     }
 
     static func userParts(_ message: Message, options: Options) -> [ChatContentPart] {

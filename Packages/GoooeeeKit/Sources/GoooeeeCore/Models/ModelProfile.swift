@@ -158,6 +158,9 @@ public struct ModelProfile: Codable, Sendable, Hashable, Identifiable {
     public var sampling: ProfileSampling
     public var vision: Bool?
     public var tools: Bool?
+    /// An image model served through `/images/generations` and `/images/edits` instead of chat. Used
+    /// when the server doesn't say.
+    public var imageGeneration: Bool?
     /// Whether the template expects earlier reasoning to be sent back (e.g. MiniMax M2 interleaved thinking).
     public var keepReasoningInContext: Bool
     public var source: String?
@@ -172,6 +175,7 @@ public struct ModelProfile: Codable, Sendable, Hashable, Identifiable {
         sampling: ProfileSampling = ProfileSampling(),
         vision: Bool? = nil,
         tools: Bool? = nil,
+        imageGeneration: Bool? = nil,
         keepReasoningInContext: Bool = false,
         source: String? = nil,
         isCustom: Bool = false
@@ -184,13 +188,14 @@ public struct ModelProfile: Codable, Sendable, Hashable, Identifiable {
         self.sampling = sampling
         self.vision = vision
         self.tools = tools
+        self.imageGeneration = imageGeneration
         self.keepReasoningInContext = keepReasoningInContext
         self.source = source
         self.isCustom = isCustom
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, displayName, match, reasoning, thinkingControl, sampling, vision, tools, keepReasoningInContext, source, isCustom
+        case id, displayName, match, reasoning, thinkingControl, sampling, vision, tools, imageGeneration, keepReasoningInContext, source, isCustom
     }
 
     public init(from decoder: Decoder) throws {
@@ -203,6 +208,7 @@ public struct ModelProfile: Codable, Sendable, Hashable, Identifiable {
         sampling = try container.decodeIfPresent(ProfileSampling.self, forKey: .sampling) ?? ProfileSampling()
         vision = try container.decodeIfPresent(Bool.self, forKey: .vision)
         tools = try container.decodeIfPresent(Bool.self, forKey: .tools)
+        imageGeneration = try container.decodeIfPresent(Bool.self, forKey: .imageGeneration)
         keepReasoningInContext = try container.decodeIfPresent(Bool.self, forKey: .keepReasoningInContext) ?? false
         source = try container.decodeIfPresent(String.self, forKey: .source)
         isCustom = try container.decodeIfPresent(Bool.self, forKey: .isCustom) ?? false

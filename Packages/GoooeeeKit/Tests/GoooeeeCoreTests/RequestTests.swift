@@ -505,7 +505,7 @@ struct ModelProfileTests {
     }
 
     @Test func bundledProfilesDecode() {
-        #expect(bundled.builtIn.map(\.id) == ["qwen3.5", "deepseek-v4", "glm-v", "glm", "kimi-k2-thinking", "kimi-k2"])
+        #expect(bundled.builtIn.map(\.id) == ["qwen3.5", "deepseek-v4", "glm-v", "glm", "kimi-k2-thinking", "kimi-k2", "image-models"])
         #expect(bundled.profile(id: "qwen3.5")?.sampling.thinking?[.topK] == .int(20))
     }
 }

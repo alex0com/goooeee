@@ -10,13 +10,23 @@ public struct TranscriptOptions: Sendable, Hashable {
     public var enableContinue: Bool
     /// The connection supports llama.cpp's stop-reasoning control.
     public var canStopReasoning: Bool
+    /// The model makes images: a reply in progress says so instead of waiting for text.
+    public var imageModel: Bool
 
-    public init(renderUserMarkdown: Bool = true, renderMath: Bool = true, showStats: Bool = true, enableContinue: Bool = true, canStopReasoning: Bool = false) {
+    public init(
+        renderUserMarkdown: Bool = true,
+        renderMath: Bool = true,
+        showStats: Bool = true,
+        enableContinue: Bool = true,
+        canStopReasoning: Bool = false,
+        imageModel: Bool = false
+    ) {
         self.renderUserMarkdown = renderUserMarkdown
         self.renderMath = renderMath
         self.showStats = showStats
         self.enableContinue = enableContinue
         self.canStopReasoning = canStopReasoning
+        self.imageModel = imageModel
     }
 }
 
@@ -372,6 +382,15 @@ public struct TranscriptState: Sendable {
             }
         }
 
+        let images = message.attachments.filter(\.isImage).map(AttachmentSummary.init)
+        if !images.isEmpty {
+            let content = ImagesContent(images: images)
+            rows.append(TranscriptRow(id: "\(id)/images", messageID: message.id, kind: .images(content),
+                                      signature: TranscriptRow.signature { $0.combine(content) }))
+        } else if isStreaming, options.imageModel, message.blocks.isEmpty, message.toolCalls.isEmpty {
+            rows.append(notice(message, NoticeContent(style: .info, text: "Generating image…", suggestion: nil), suffix: "generating"))
+        }
+
         for call in message.toolCalls {
             let content = ToolCallContent(call: call, result: toolResults[call.id])
             rows.append(TranscriptRow(id: "\(id)/tool/\(call.id)", messageID: message.id, kind: .toolCall(content),
@@ -392,7 +411,7 @@ public struct TranscriptState: Sendable {
             isStreaming: isStreaming,
             state: message.state,
             branch: branchInfo,
-            canContinue: options.enableContinue && !isStreaming && message.toolCalls.isEmpty && (message.state == .stopped || message.metrics.map { _ in true } ?? false),
+            canContinue: options.enableContinue && !isStreaming && message.toolCalls.isEmpty && images.isEmpty && !options.imageModel && (message.state == .stopped || message.metrics.map { _ in true } ?? false),
             hasReasoning: message.hasReasoning,
             modelID: message.modelID
         )

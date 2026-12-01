@@ -316,6 +316,11 @@ public enum ModelListParser {
             }
             model.aliases = entry["aliases"]?.arrayValue?.compactMap(\.stringValue) ?? []
             model.inputModalities = entry["architecture"]?["input_modalities"]?.arrayValue?.compactMap(\.stringValue)
+            let outputs = entry["architecture"]?["output_modalities"]?.arrayValue?.compactMap(\.stringValue)
+            let capabilities = entry["capabilities"]
+            model.supportsChat = capabilities?["chat"]?.boolValue ?? outputs.map { $0.contains("text") }
+            model.generatesImages = capabilities?["image_generation"]?.boolValue ?? outputs.map { $0.contains("image") }
+            model.editsImages = capabilities?["image_edit"]?.boolValue
             return model
         }
         .sorted { ModelNameFormatter.precedes($0.id, $1.id) }

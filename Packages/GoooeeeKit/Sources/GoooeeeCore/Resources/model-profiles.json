@@ -58,6 +58,14 @@
       "sampling": { "standard": { "temperature": 0.6 } },
       "tools": true,
       "source": "Kimi K2 model card"
+    },
+    {
+      "id": "image-models",
+      "displayName": "Image models",
+      "match": ["^gpt-image", "^dall-e", "qwen-?image", "flux[-.]?1", "flux-?(dev|schnell|pro|kontext)", "stable-?diffusion", "sdxl", "hidream", "z-image"],
+      "reasoning": { "format": "none" },
+      "imageGeneration": true,
+      "source": "Image models answer through /images/generations and /images/edits. Applies when the server doesn't report what a model can do."
     }
   ]
 }

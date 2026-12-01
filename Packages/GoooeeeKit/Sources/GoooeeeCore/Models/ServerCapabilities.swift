@@ -18,20 +18,48 @@ public struct RemoteModel: Identifiable, Codable, Sendable, Hashable {
     public var loadState: ModelLoadState?
     public var aliases: [String]
     public var inputModalities: [String]?
+    /// The model can chat (`/chat/completions`), when the server says.
+    public var supportsChat: Bool?
+    /// The model makes images, when the server says (`capabilities.image_generation`, or `image` in
+    /// OpenRouter's `architecture.output_modalities`).
+    public var generatesImages: Bool?
+    /// The model edits images (`capabilities.image_edit`).
+    public var editsImages: Bool?
 
-    public init(id: String, ownedBy: String? = nil, contextLength: Int? = nil, loadState: ModelLoadState? = nil, aliases: [String] = [], inputModalities: [String]? = nil) {
+    public init(
+        id: String,
+        ownedBy: String? = nil,
+        contextLength: Int? = nil,
+        loadState: ModelLoadState? = nil,
+        aliases: [String] = [],
+        inputModalities: [String]? = nil,
+        supportsChat: Bool? = nil,
+        generatesImages: Bool? = nil,
+        editsImages: Bool? = nil
+    ) {
         self.id = id
         self.ownedBy = ownedBy
         self.contextLength = contextLength
         self.loadState = loadState
         self.aliases = aliases
         self.inputModalities = inputModalities
+        self.supportsChat = supportsChat
+        self.generatesImages = generatesImages
+        self.editsImages = editsImages
     }
 
     public var displayName: String { ModelNameFormatter.shortName(id) }
 
     public var supportsVision: Bool? {
         inputModalities.map { $0.contains("image") || $0.contains("vision") }
+    }
+
+    /// Whether requests go to the Images API instead of chat: the model makes images and can't
+    /// chat. Models that make images inside chat replies (OpenRouter's `["image", "text"]`) stay on
+    /// chat. `nil` when the server reports neither.
+    public var usesImagesAPI: Bool? {
+        guard generatesImages != nil || supportsChat != nil else { return nil }
+        return generatesImages == true && supportsChat != true
     }
 }
 

@@ -88,7 +88,8 @@ final class ChatController {
             renderMath: settings.renderMath,
             showStats: settings.showMessageStats,
             enableContinue: settings.enableContinue,
-            canStopReasoning: workspace?.canStopReasoning ?? false
+            canStopReasoning: workspace?.canStopReasoning ?? false,
+            imageModel: workspace?.imageModel != nil
         )
     }
 
@@ -325,6 +326,9 @@ final class ChatController {
         guard let workspace else { return }
         lastError = nil
         isGenerating = true
+        // The model may have changed since the rows were built; only the new reply depends on it.
+        let imageModel = workspace.imageModel
+        transcript.options.imageModel = imageModel != nil
         let conversationSnapshot = conversation
         let messages = tree.allMessages
         generationTask = Task { [weak self] in
@@ -343,8 +347,9 @@ final class ChatController {
                     modelID: workspace.workspace.modelID,
                     settings: settings,
                     supportsVision: workspace.supportsVision,
-                    tools: tools,
-                    options: GenerationOptions(settings: workspace.app.settings, workingDirectory: workspace.workspace.workingDirectory)
+                    tools: imageModel == nil ? tools : [],
+                    options: GenerationOptions(settings: workspace.app.settings, workingDirectory: workspace.workspace.workingDirectory),
+                    imageModel: imageModel
                 )
             } catch {
                 self.isGenerating = false

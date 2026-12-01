@@ -39,6 +39,7 @@ struct TranscriptStateTests {
             case .assistantHeader: "header"
             case .thinking: "thinking"
             case .markdown(let content): "md-\(content.row.kind)"
+            case .images: "images"
             case .toolCall: "tool"
             case .promptProgress: "progress"
             case .notice: "notice"
@@ -175,5 +176,29 @@ struct TranscriptStateTests {
         let (none, changed) = TranscriptState.diff(old: [row("a")], new: [row("a", 2)], offset: 0)
         #expect(none == nil)
         #expect(changed == ["a"])
+    }
+
+    @Test func generatedImagesGetTheirOwnRow() {
+        let prompt = user("A red cube", parent: nil, at: 1)
+        var pending = assistant([], parent: prompt.id, at: 2, state: .streaming)
+        var state = TranscriptState()
+        state.options.imageModel = true
+        _ = state.load(tree: MessageTree([prompt, pending]), leafID: pending.id, streaming: [pending.id])
+        #expect(state.rows.contains { if case .notice(let notice) = $0.kind { return notice.text == "Generating image…" } else { return false } })
+
+        pending.state = .complete
+        pending.metrics = GenerationMetrics(totalMs: 900)
+        pending.attachments = [Attachment(kind: .image, name: "a-red-cube.png", mimeType: "image/png", data: Data([1]), pixelWidth: 512, pixelHeight: 512)]
+        _ = state.load(tree: MessageTree([prompt, pending]), leafID: pending.id)
+        let images = state.rows.compactMap { row -> ImagesContent? in
+            if case .images(let content) = row.kind { return content } else { return nil }
+        }
+        #expect(images.first?.images.map(\.name) == ["a-red-cube.png"])
+        #expect(!state.rows.contains { if case .notice = $0.kind { return true } else { return false } })
+        if case .footer(let footer) = state.rows.last?.kind {
+            #expect(!footer.canContinue)
+        } else {
+            Issue.record("missing footer")
+        }
     }
 }

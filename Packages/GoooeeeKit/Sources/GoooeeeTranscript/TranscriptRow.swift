@@ -9,6 +9,7 @@ public struct TranscriptRow: Identifiable, Sendable {
         case assistantHeader(AssistantHeader)
         case thinking(ThinkingContent)
         case markdown(MarkdownContent)
+        case images(ImagesContent)
         case toolCall(ToolCallContent)
         case promptProgress(PromptProgress)
         case notice(NoticeContent)
@@ -101,6 +102,11 @@ public struct MarkdownContent: Sendable {
     public var isStreaming: Bool
     /// The text block this row belongs to (for "copy this block").
     public var blockIndex: Int
+}
+
+/// Images an image model made, shown full width under the reply.
+public struct ImagesContent: Sendable, Hashable {
+    public var images: [AttachmentSummary]
 }
 
 public struct ToolCallContent: Sendable, Hashable {

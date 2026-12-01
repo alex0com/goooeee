@@ -26,23 +26,27 @@ public struct SettingsOverrides: Codable, Sendable, Hashable {
     public var extraBodyJSON: String?
     /// Send the model profile's recommended sampling. `nil` = inherit (on only when the profile was picked, not auto-detected).
     public var profileSampling: Bool?
+    /// Options for image models.
+    public var image: ImageOptions?
 
     public init(
         sampling: SamplingSettings = SamplingSettings(),
         thinking: ThinkingLevel? = nil,
         systemPrompt: String? = nil,
         extraBodyJSON: String? = nil,
-        profileSampling: Bool? = nil
+        profileSampling: Bool? = nil,
+        image: ImageOptions? = nil
     ) {
         self.sampling = sampling
         self.thinking = thinking
         self.systemPrompt = systemPrompt
         self.extraBodyJSON = extraBodyJSON
         self.profileSampling = profileSampling
+        self.image = image
     }
 
     public var isEmpty: Bool {
-        sampling.isEmpty && thinking == nil && systemPrompt == nil && extraBodyJSON == nil && profileSampling == nil
+        sampling.isEmpty && thinking == nil && systemPrompt == nil && extraBodyJSON == nil && profileSampling == nil && (image?.isEmpty ?? true)
     }
 }
 

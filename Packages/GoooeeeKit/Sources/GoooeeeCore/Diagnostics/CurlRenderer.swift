@@ -23,11 +23,38 @@ public enum CurlRenderer {
 
     /// Renders a request. With `revealKey == false` the API key is replaced by `$GOOOEEE_API_KEY`.
     public static func render(_ request: URLRequest, revealKey: Bool = false) -> String {
+        var lines = commandLines(request, revealKey: revealKey)
+        if let body = request.httpBody, !body.isEmpty {
+            let pretty = (try? JSONValue.parse(body).encodedString(pretty: true)) ?? String(decoding: body, as: UTF8.self)
+            lines.append("  --data-binary @- <<'JSON'\n\(pretty)\nJSON")
+            return lines.joined(separator: " \\\n")
+        }
+        return lines.joined(separator: " \\\n")
+    }
+
+    /// Renders a `multipart/form-data` request with `-F` fields; files are read from the current
+    /// directory by name.
+    public static func render(_ request: URLRequest, form: [FormField], revealKey: Bool = false) -> String {
+        var lines = commandLines(request, revealKey: revealKey, skipping: ["content-type"])
+        for field in form {
+            switch field {
+            case .text(let name, let value):
+                lines.append("  -F " + quote("\(name)=\(value)"))
+            case .file(let name, let filename, let mimeType, _):
+                lines.append("  -F " + quote("\(name)=@\(filename);type=\(mimeType)"))
+            }
+        }
+        return lines.joined(separator: " \\\n")
+    }
+
+    /// `curl` with the method, URL and headers.
+    private static func commandLines(_ request: URLRequest, revealKey: Bool, skipping skipped: Set<String> = []) -> [String] {
         let method = request.httpMethod ?? "GET"
         let streaming = request.value(forHTTPHeaderField: "Accept") == "text/event-stream"
         var lines = ["curl -sS" + (streaming ? " -N" : "") + (method == "GET" ? "" : " -X \(method)") + " \(quote(request.url?.absoluteString ?? ""))"]
         let headers = (request.allHTTPHeaderFields ?? [:]).sorted { $0.key.lowercased() < $1.key.lowercased() }
         for (name, value) in headers {
+            if skipped.contains(name.lowercased()) { continue }
             if name.lowercased() == "accept" && !streaming { continue }
             var shown = value
             if !revealKey {
@@ -41,12 +68,7 @@ public enum CurlRenderer {
             let needsExpansion = shown.contains(keyPlaceholder)
             lines.append("  -H " + (needsExpansion ? doubleQuote("\(name): \(shown)") : quote("\(name): \(shown)")))
         }
-        if let body = request.httpBody, !body.isEmpty {
-            let pretty = (try? JSONValue.parse(body).encodedString(pretty: true)) ?? String(decoding: body, as: UTF8.self)
-            lines.append("  --data-binary @- <<'JSON'\n\(pretty)\nJSON")
-            return lines.joined(separator: " \\\n")
-        }
-        return lines.joined(separator: " \\\n")
+        return lines
     }
 
     static func quote(_ string: String) -> String {
@@ -121,6 +143,22 @@ public enum CurlRenderer {
         let toolMessage = ChatMessage.text(.user, "What time is it in Tokyo?")
         add("tools", "Chat with tools", try? provider.makeURLRequest(ChatRequest(model: model, messages: [toolMessage], settings: settings, tools: [exampleTool])),
             note: connection.engine == .llamaCpp ? "llama-server needs --jinja for tool calls." : nil)
+
+        let images = ImageGenerationClient(connection: connection, apiKey: effectiveKey)
+        let generate = ImageRequest(model: model, prompt: "A red cube on a white table", options: settings.image)
+        add("image-generate", "Generate an image", try? images.makeURLRequest(generate),
+            note: "Needs an image model served through the OpenAI Images API. The image comes back base64-encoded in data[].b64_json.")
+        var edit = generate
+        edit.prompt = "Make the cube blue"
+        edit.images = [ImageInput(data: tinyPNG, mimeType: "image/png", name: "image.png")]
+        if let request = try? images.makeURLRequest(edit) {
+            examples.append(CurlExample(
+                id: "image-edit",
+                title: "Edit an image",
+                command: render(request, form: ImageGenerationClient.formFields(for: edit), revealKey: revealKey),
+                note: "Reads image.png from the current directory."
+            ))
+        }
 
         switch connection.engine {
         case .llamaCpp:

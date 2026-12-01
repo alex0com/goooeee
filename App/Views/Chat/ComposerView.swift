@@ -122,6 +122,10 @@ struct ComposerView: View {
     }
 
     private var placeholder: String {
+        if let imageModel = model.imageModel {
+            if controller.isGenerating { return "Type the next prompt; it's sent when this image is done…" }
+            return imageModel.canEdit ? "Describe an image, or attach one to edit it" : "Describe an image"
+        }
         if controller.isGenerating { return "Type to steer the model; it's sent after the current step…" }
         var hint = settings.sendKey == .enter ? "Message (⇧↩ for a new line)" : "Message (⌘↩ to send)"
         if !prompts.isEmpty || !resources.isEmpty { hint += " — / for prompts, @ for resources" }
@@ -133,11 +137,13 @@ struct ComposerView: View {
     private var bottomBar: some View {
         HStack(spacing: 10) {
             attachMenu
-            if model.supportsTools {
-                ToolsMenu(model: model, conversationID: controller.id)
+            if model.imageModel == nil {
+                if model.supportsTools {
+                    ToolsMenu(model: model, conversationID: controller.id)
+                }
+                ThinkingPicker(level: thinkingBinding, inherited: inheritedThinking, control: model.profile.thinkingControl, compact: true)
+                    .disabled(model.profile.reasoning == .none && model.connection.engine != .anthropic)
             }
-            ThinkingPicker(level: thinkingBinding, inherited: inheritedThinking, control: model.profile.thinkingControl, compact: true)
-                .disabled(model.profile.reasoning == .none && model.connection.engine != .anthropic)
             Spacer(minLength: 8)
             liveStatus
             sendButton
@@ -279,7 +285,12 @@ struct ComposerView: View {
             return
         }
         guard controller.canSend else { return }
-        if !model.supportsVision, controller.draft.attachments.contains(where: \.isImage) {
+        if let imageModel = model.imageModel {
+            if !imageModel.canEdit, controller.draft.attachments.contains(where: \.isImage) {
+                model.showError("\(model.workspace.modelID.map(ModelNameFormatter.shortName) ?? "This model") makes new images but can't edit them. Remove the image to make one from the prompt.")
+                return
+            }
+        } else if !model.supportsVision, controller.draft.attachments.contains(where: \.isImage) {
             model.showError("\(model.workspace.modelID.map(ModelNameFormatter.shortName) ?? "This model") may not accept images. If the request fails, remove the image or turn on Images in the connection settings.")
         }
         controller.send()

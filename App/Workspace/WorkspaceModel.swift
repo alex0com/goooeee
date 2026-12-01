@@ -196,6 +196,11 @@ final class WorkspaceModel {
         connection.supportsTools ?? profile.tools ?? true
     }
 
+    /// Set when the model makes images (the Images API) instead of chatting.
+    var imageModel: ImageModelSupport? {
+        ImageModelSupport.resolve(model: capabilities.model(id: workspace.modelID), profile: profile)
+    }
+
     var apiKey: String? { app.apiKey(for: connection) }
 
     var contextLength: Int? { capabilities.contextLength(for: workspace.modelID) }
@@ -579,6 +584,11 @@ final class WorkspaceModel {
     /// Saves a code block with a save panel on the workspace window. Scripts with a `#!` line are
     /// made executable.
     func saveCode(_ code: String, suggestedName: String) {
+        saveFile(Data((code.hasSuffix("\n") ? code : code + "\n").utf8), suggestedName: suggestedName, executable: code.hasPrefix("#!"))
+    }
+
+    /// Saves bytes (a code block, an image) with a save panel on the workspace window.
+    func saveFile(_ data: Data, suggestedName: String, executable: Bool = false) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = suggestedName
         panel.directoryURL = saveDirectory
@@ -587,11 +597,11 @@ final class WorkspaceModel {
         let write: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             do {
-                try Data((code.hasSuffix("\n") ? code : code + "\n").utf8).write(to: url, options: .atomic)
-                if code.hasPrefix("#!") {
+                try data.write(to: url, options: .atomic)
+                if executable {
                     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
                 }
-                self?.showInfo("Saved \(url.lastPathComponent)" + (code.hasPrefix("#!") ? " (executable)" : ""))
+                self?.showInfo("Saved \(url.lastPathComponent)" + (executable ? " (executable)" : ""))
             } catch {
                 self?.showError("Couldn't save \(url.lastPathComponent): \(error.localizedDescription)")
             }
