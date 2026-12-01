@@ -49,7 +49,7 @@ enum HelpBlock: Hashable {
 
 extension HelpTopic {
     static let all: [HelpTopic] = [
-        filesAndData, gettingStarted, connections, chatting, settings, codeBlocks, terminal, tools,
+        filesAndData, gettingStarted, connections, chatting, imageModels, settings, codeBlocks, terminal, tools,
         shortcuts, troubleshooting, backupAndUninstall,
     ]
 
@@ -163,6 +163,34 @@ extension HelpTopic {
             ]),
             .heading("Statistics"),
             .text("Under each reply: prompt-processing and generation speeds, token counts and time. The inspector shows the totals for the chat."),
+        ]
+    )
+
+    // MARK: Image models
+
+    static let imageModels = HelpTopic(
+        id: "images",
+        title: "Image Models",
+        symbol: "photo.on.rectangle.angled",
+        summary: "Making and editing images with models served through the OpenAI Images API.",
+        blocks: [
+            .text("Some models make images instead of text. goooeee sends them to **/images/generations** and **/images/edits** (the OpenAI Images API, which many local servers copy) instead of chat. Pick one in the model menu and chat as usual: each message is a prompt, and each reply is the image."),
+            .heading("How goooeee knows"),
+            .bullets([
+                "The server says so: some list a model's capabilities in /v1/models (image generation, image editing, chat). The inspector then shows **Makes images**.",
+                "Otherwise the model profile decides. The built-in **Image models** profile matches common names (gpt-image, DALL·E, Qwen-Image, FLUX, Stable Diffusion, HiDream, Z-Image). For other models, make a custom profile with \"imageGeneration\": true (Settings → Profiles).",
+                "Models that draw images inside chat replies (Gemini, OpenRouter's image models) are chat models and aren't sent here.",
+            ]),
+            .heading("Making and editing"),
+            .bullets([
+                "Your message is the prompt. Attach an image to edit it instead.",
+                "With **Follow-ups edit the last image** on (the default), a message without an attachment edits the last image in the chat, so \"now make it blue\" works. Switch it off in the inspector to make a new image from every message.",
+                "The inspector's **Image** section sets the size (1024x1024 unless you change it; some servers make 2048×2048 when none is sent, which is much slower), quality, number of images and seed, for this chat or the whole workspace. Above them, it lists exactly what each request sends.",
+                "Click an image to open it in its default app. Right-click to copy or save it.",
+                "Generated images stay in the chat. If you switch to a text model, it sees them by name only.",
+                "Image servers don't stream: the reply shows **Generating image…** until the image arrives. **⌘.** cancels.",
+            ]),
+            .text("The connection's **Test** tab makes a small image instead of the chat checks when the selected model is an image model, and its **curl** tab shows both image requests."),
         ]
     )
 

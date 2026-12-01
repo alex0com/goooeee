@@ -119,6 +119,13 @@ when the kwarg is itself `reasoning_effort` (llama.cpp would overwrite the mappe
 
 **`tools`** — `true` if the template renders tools; the server still needs a tool-call parser.
 
+**`imageGeneration`** — `true` for image models (FLUX, Qwen-Image, gpt-image…) served through
+`/images/generations` and `/images/edits` instead of chat. goooeee then sends each message as an
+image prompt and ignores sampling, thinking, reasoning format and tools. A server that reports the
+model's capabilities in `/v1/models` overrides it. Leave it out for models that return images
+inside chat replies (Gemini, OpenRouter image models). The built-in `image-models` profile already
+matches common names. Set `"reasoning": { "format": "none" }` alongside it.
+
 **`keepReasoningInContext`** — `true` only when the template wants earlier reasoning sent back
 (interleaved thinking, e.g. MiniMax M2, Kimi K2 Thinking). Caveat: goooeee sends it back as
 `reasoning_content` on llama.cpp but as inline `<think>…</think>` text on every other engine. If
