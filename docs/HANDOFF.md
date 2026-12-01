@@ -56,7 +56,9 @@ Transcript behavior that differs from the plan, on purpose:
 - Editing an assistant message or showing its raw output happens in the footer row; the message's
   markdown rows collapse while the editor is open.
 - Clicking an attachment opens it in its default app (not Quick Look yet).
-- Table cells aren't selectable; Copy and Copy as Markdown are on hover and in the context menu.
+- Table text is selectable inside the table, running through the cells row by row. Copying the
+  selection gives tab-separated cells and one line per row. Copy and Copy as Markdown for the
+  whole table are on hover and in the context menu.
 - While thinking streams, only the last 6,000 characters show, as plain text; the full text is
   rendered as markdown once thinking ends.
 

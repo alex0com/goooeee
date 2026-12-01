@@ -352,9 +352,9 @@ final class CodeBlockCell: TranscriptCellView {
 
 // MARK: - Table
 
-/// Column widths, row heights and rendered cells of a markdown table.
+/// Column widths, row heights and laid-out cells of a markdown table.
 struct MarkdownTableLayout {
-    var cells: [[NSAttributedString]]
+    var texts: [[TableCellText]]
     var columnWidths: [CGFloat]
     var rowHeights: [CGFloat]
     var totalWidth: CGFloat
@@ -406,15 +406,16 @@ struct MarkdownTableLayout {
                 widths = zip(minimums, flexible).map { ($0 + $1 * extra / flexibleTotal).rounded(.down) }
             }
         }
-        let heights = rendered.map { rowCells in
-            var height: CGFloat = 0
-            for (column, cell) in rowCells.enumerated() {
-                let size = CGSize(width: max(10, widths[column] - Self.paddingX * 2), height: 100_000)
-                height = max(height, ceil(cell.boundingRect(with: size, options: [.usesLineFragmentOrigin, .usesFontLeading]).height))
+        let texts = rendered.map { rowCells in
+            rowCells.enumerated().map { column, cell in
+                TableCellText(cell, width: max(10, widths[column] - Self.paddingX * 2))
             }
+        }
+        let heights = texts.map { rowTexts in
+            let height = rowTexts.map(\.height).max() ?? 0
             return max(height, ceil(font.ascender - font.descender)) + Self.paddingY * 2
         }
-        cells = rendered
+        self.texts = texts
         columnWidths = widths
         rowHeights = heights
         totalWidth = widths.reduce(0, +)
@@ -434,13 +435,95 @@ struct MarkdownTableLayout {
     }
 }
 
-/// Draws a table grid. Text isn't selectable; Copy puts the table on the pasteboard.
-final class TableGridView: NSView {
-    var layout: MarkdownTableLayout? {
-        didSet { needsDisplay = true }
+/// The text of one table cell, laid out with TextKit 1 so the grid can draw it and find the
+/// character under the mouse with the same layout.
+final class TableCellText {
+    private let storage: NSTextStorage
+    private let layoutManager = NSLayoutManager()
+    private let container: NSTextContainer
+
+    init(_ string: NSAttributedString, width: CGFloat) {
+        storage = NSTextStorage(attributedString: string)
+        container = NSTextContainer(size: CGSize(width: width, height: 100_000))
+        container.lineFragmentPadding = 0
+        layoutManager.addTextContainer(container)
+        storage.addLayoutManager(layoutManager)
     }
 
+    var string: String { storage.string }
+    var length: Int { storage.length }
+
+    var height: CGFloat {
+        layoutManager.ensureLayout(for: container)
+        return ceil(layoutManager.usedRect(for: container).height)
+    }
+
+    /// The insertion point nearest to `point` (in the text's coordinates).
+    func insertionIndex(at point: CGPoint) -> Int {
+        guard storage.length > 0 else { return 0 }
+        var fraction: CGFloat = 0
+        let index = layoutManager.characterIndex(for: point, in: container, fractionOfDistanceBetweenInsertionPoints: &fraction)
+        return min(storage.length, fraction > 0.5 ? index + 1 : index)
+    }
+
+    /// The word around `index`.
+    func wordRange(at index: Int) -> NSRange {
+        guard storage.length > 0 else { return NSRange(location: 0, length: 0) }
+        return storage.doubleClick(at: min(index, storage.length - 1))
+    }
+
+    func draw(at origin: CGPoint, selection: NSRange?) {
+        let glyphs = layoutManager.glyphRange(for: container)
+        layoutManager.drawBackground(forGlyphRange: glyphs, at: origin)
+        if let selection {
+            NSColor.selectedTextBackgroundColor.setFill()
+            let selectedGlyphs = layoutManager.glyphRange(forCharacterRange: selection, actualCharacterRange: nil)
+            let none = NSRange(location: NSNotFound, length: 0)
+            layoutManager.enumerateEnclosingRects(forGlyphRange: selectedGlyphs, withinSelectedGlyphRange: none, in: container) { rect, _ in
+                rect.offsetBy(dx: origin.x, dy: origin.y).fill()
+            }
+        }
+        layoutManager.drawGlyphs(forGlyphRange: glyphs, at: origin)
+    }
+}
+
+/// Draws a table grid with selectable text. A selection runs through the cells row by row;
+/// Copy puts it on the pasteboard with cells separated by tabs and rows by newlines.
+final class TableGridView: NSView, NSMenuItemValidation {
+    var layout: MarkdownTableLayout? {
+        didSet {
+            needsDisplay = true
+            window?.invalidateCursorRects(for: self)
+        }
+    }
+
+    /// A place in the text: cells are numbered row by row.
+    private struct Position: Comparable {
+        var cell: Int
+        var offset: Int
+
+        static func < (a: Position, b: Position) -> Bool {
+            (a.cell, a.offset) < (b.cell, b.offset)
+        }
+    }
+
+    private var anchor: Position?
+    private var focus: Position?
+
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    override func resignFirstResponder() -> Bool {
+        clearSelection()
+        return true
+    }
+
+    func clearSelection() {
+        guard anchor != nil else { return }
+        anchor = nil
+        focus = nil
+        needsDisplay = true
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let layout else { return }
@@ -459,29 +542,134 @@ final class TableGridView: NSView {
             if index > 0 { CGRect(x: x, y: 0, width: 1, height: layout.totalHeight).fill() }
             x += width
         }
+        let columns = layout.columnWidths.count
         y = 0
-        for (rowIndex, rowCells) in layout.cells.enumerated() {
+        for (rowIndex, rowTexts) in layout.texts.enumerated() {
             let height = layout.rowHeights[rowIndex]
             defer { y += height }
             guard y <= dirtyRect.maxY, y + height >= dirtyRect.minY else { continue }
             x = 0
-            for (column, cell) in rowCells.enumerated() where column < layout.columnWidths.count {
-                let width = layout.columnWidths[column]
-                let rect = CGRect(
-                    x: x + MarkdownTableLayout.paddingX,
-                    y: y + MarkdownTableLayout.paddingY,
-                    width: width - MarkdownTableLayout.paddingX * 2,
-                    height: height - MarkdownTableLayout.paddingY * 2
-                )
-                cell.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-                x += width
+            for (column, text) in rowTexts.enumerated() where column < columns {
+                let origin = CGPoint(x: x + MarkdownTableLayout.paddingX, y: y + MarkdownTableLayout.paddingY)
+                text.draw(at: origin, selection: selectedRange(cell: rowIndex * columns + column, length: text.length))
+                x += layout.columnWidths[column]
             }
+        }
+    }
+
+    // MARK: Selection
+
+    private var orderedSelection: (start: Position, end: Position)? {
+        guard let anchor, let focus, anchor != focus else { return nil }
+        return anchor < focus ? (anchor, focus) : (focus, anchor)
+    }
+
+    private func selectedRange(cell: Int, length: Int) -> NSRange? {
+        guard let (start, end) = orderedSelection, start.cell <= cell, cell <= end.cell else { return nil }
+        let lower = cell == start.cell ? min(start.offset, length) : 0
+        let upper = cell == end.cell ? min(end.offset, length) : length
+        return upper > lower ? NSRange(location: lower, length: upper - lower) : nil
+    }
+
+    /// The selected text: cells separated by tabs, rows by newlines.
+    var selectedText: String? {
+        guard let layout, let (start, end) = orderedSelection else { return nil }
+        let columns = layout.columnWidths.count
+        var lines: [String] = []
+        var cells: [String] = []
+        for cell in start.cell...end.cell {
+            let row = cell / columns
+            let column = cell % columns
+            guard row < layout.texts.count else { break }
+            if column == 0, cell != start.cell {
+                lines.append(cells.joined(separator: "\t"))
+                cells = []
+            }
+            let text = layout.texts[row][column]
+            let range = selectedRange(cell: cell, length: text.length) ?? NSRange(location: 0, length: 0)
+            cells.append((text.string as NSString).substring(with: range))
+        }
+        lines.append(cells.joined(separator: "\t"))
+        return lines.joined(separator: "\n")
+    }
+
+    /// The cell under `point` (clamped to the grid) and the insertion point in it.
+    private func hit(at point: CGPoint) -> (position: Position, text: TableCellText)? {
+        guard let layout, !layout.texts.isEmpty, !layout.columnWidths.isEmpty else { return nil }
+        var row = 0
+        var top: CGFloat = 0
+        while row < layout.texts.count - 1, point.y >= top + layout.rowHeights[row] {
+            top += layout.rowHeights[row]
+            row += 1
+        }
+        var column = 0
+        var left: CGFloat = 0
+        while column < layout.columnWidths.count - 1, point.x >= left + layout.columnWidths[column] {
+            left += layout.columnWidths[column]
+            column += 1
+        }
+        let text = layout.texts[row][column]
+        let offset = text.insertionIndex(at: CGPoint(x: point.x - left - MarkdownTableLayout.paddingX, y: point.y - top - MarkdownTableLayout.paddingY))
+        return (Position(cell: row * layout.columnWidths.count + column, offset: offset), text)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        guard let (position, text) = hit(at: convert(event.locationInWindow, from: nil)) else { return }
+        switch event.clickCount {
+        case 2:
+            let word = text.wordRange(at: position.offset)
+            anchor = Position(cell: position.cell, offset: word.location)
+            focus = Position(cell: position.cell, offset: NSMaxRange(word))
+        case 3...:
+            anchor = Position(cell: position.cell, offset: 0)
+            focus = Position(cell: position.cell, offset: text.length)
+        default:
+            if !event.modifierFlags.contains(.shift) || anchor == nil { anchor = position }
+            focus = position
+        }
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard anchor != nil, let (position, _) = hit(at: convert(event.locationInWindow, from: nil)) else { return }
+        autoscroll(with: event)
+        if position != focus {
+            focus = position
+            needsDisplay = true
+        }
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(visibleRect, cursor: .iBeam)
+    }
+
+    @objc func copy(_ sender: Any?) {
+        if let selectedText { TranscriptContext.copyToPasteboard(selectedText) }
+    }
+
+    override func selectAll(_ sender: Any?) {
+        guard let layout, let last = layout.texts.last?.last else { return }
+        anchor = Position(cell: 0, offset: 0)
+        focus = Position(cell: layout.texts.count * layout.columnWidths.count - 1, offset: last.length)
+        needsDisplay = true
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(copy(_:)): return orderedSelection != nil
+        case #selector(selectAll(_:)): return layout != nil
+        default: return true
         }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let layout else { return nil }
         let menu = NSMenu()
+        if let selectedText {
+            menu.addItem(ClosureMenuItem("Copy") { TranscriptContext.copyToPasteboard(selectedText) })
+            menu.addItem(.separator())
+        }
         menu.addItem(ClosureMenuItem("Copy Table") { TranscriptContext.copyToPasteboard(layout.plainText) })
         menu.addItem(ClosureMenuItem("Copy Table as Markdown") { TranscriptContext.copyToPasteboard(layout.markdown) })
         return menu
@@ -504,8 +692,9 @@ final class TableCell: TranscriptCellView {
         scrollView.wantsLayer = true
         scrollView.layer?.cornerRadius = 6
         scrollView.layer?.masksToBounds = true
-        addSubview(scrollView)
+        // The border sits behind the grid (just outside it) so clicks reach the grid's text.
         addSubview(box)
+        addSubview(scrollView)
         addSubview(copyButton)
         copyButton.alphaValue = 0
     }
@@ -523,6 +712,7 @@ final class TableCell: TranscriptCellView {
     }
 
     override func configure(_ row: TranscriptRow, context: TranscriptContext) {
+        if self.row?.id != row.id { grid.clearSelection() }
         super.configure(row, context: context)
         copyButton.endCopiedFlash()
         copyButton.onClick = { [weak self] in
