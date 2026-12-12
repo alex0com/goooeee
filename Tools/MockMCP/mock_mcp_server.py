@@ -2,7 +2,7 @@
 """Minimal stdio MCP server for goooeee tests. Standard library only.
 
 Tools: echo(text), add(a, b), slow(seconds) with progress notifications, image() returning a
-1x1 PNG, fail() returning an error result. Prompts: greet(name). Resources: mock://readme,
+1x1 PNG, fail() returning an error result, heartbeat() that pings the client mid-call. Prompts: greet(name). Resources: mock://readme,
 template mock://notes/{id}. Sends a log notification after initialization.
 
 Edge-case modes:
@@ -25,6 +25,7 @@ TOOLS = [
     {"name": "slow", "description": "Wait and report progress", "inputSchema": {"type": "object", "properties": {"seconds": {"type": "number"}}}},
     {"name": "image", "description": "Return an image", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "fail", "description": "Always fails", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "heartbeat", "description": "Ping the client mid-call", "inputSchema": {"type": "object", "properties": {}}},
 ]
 
 
@@ -61,6 +62,22 @@ def call_tool(request_id, params, progress_token):
         result(request_id, {"content": [{"type": "image", "data": PNG, "mimeType": "image/png"}], "isError": False})
     elif name == "fail":
         result(request_id, {"content": [{"type": "text", "text": "this tool always fails"}], "isError": True})
+    elif name == "heartbeat":
+        # Like Playwright on its first call: announce a tool list change, ping the client and
+        # finish only once the ping succeeds (Playwright closes the session on a failed ping).
+        write({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+        write({"jsonrpc": "2.0", "id": "heartbeat-ping", "method": "ping"})
+        for line in sys.stdin:
+            try:
+                message = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if message.get("id") == "heartbeat-ping" and "method" not in message:
+                ok = "result" in message
+                result(request_id, {"content": [{"type": "text", "text": "pong" if ok else "ping failed"}], "isError": not ok})
+                return
+            if message.get("method") == "tools/list":
+                result(message.get("id"), {"tools": TOOLS})
     else:
         error(request_id, -32602, f"Unknown tool: {name}")
 

@@ -38,7 +38,7 @@ struct MCPHostTests {
         let config = Mock.config()
         await host.update(servers: [config])
         let tools = await host.tools(for: ToolSelection(mcpServerIDs: [config.id]))
-        #expect(Set(tools.map(\.name)) == ["echo", "add", "slow", "image", "fail"])
+        #expect(Set(tools.map(\.name)) == ["echo", "add", "slow", "image", "fail", "heartbeat"])
         #expect(tools.first { $0.name == "echo" }?.readOnlyHint == true)
 
         let state = try #require(await host.state(for: config.id))
@@ -60,6 +60,22 @@ struct MCPHostTests {
         let fail = try #require(tools.first { $0.name == "fail" })
         #expect(try await host.execute(fail, arguments: [:], context: context()).isError)
 
+        await host.disconnectAll()
+    }
+
+    /// Playwright's first call sends tools/list_changed and pings the client; a missing ping
+    /// handler or a list refresh awaited inside the SDK's receive loop hangs the call.
+    @Test func answersPingAndListChangedDuringACall() async throws {
+        let host = MCPHost(secrets: InMemorySecretStore(), delegate: TestMCPDelegate())
+        let config = Mock.config()
+        await host.update(servers: [config])
+        let tools = await host.tools(for: ToolSelection(mcpServerIDs: [config.id]))
+        let heartbeat = try #require(tools.first { $0.name == "heartbeat" })
+        let result = try await withTimeout(seconds: 5) {
+            try await host.execute(heartbeat, arguments: [:], context: context())
+        }
+        #expect(result.textForModel == "pong")
+        #expect(!result.isError)
         await host.disconnectAll()
     }
 

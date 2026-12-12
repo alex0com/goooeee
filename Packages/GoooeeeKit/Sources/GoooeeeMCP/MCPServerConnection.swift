@@ -203,14 +203,18 @@ actor MCPServerConnection {
 
     private func registerHandlers(on client: Client) async {
         let serverName = config.name
+        // The SDK client doesn't answer pings; servers with a heartbeat (Playwright) close the session on the error reply.
+        await client.withMethodHandler(Ping.self) { _ in Empty() }
+        // The SDK runs notification handlers inside its receive loop, so awaiting a request here
+        // would deadlock: its response can't be read until the handler returns. Refresh detached.
         await client.onNotification(ToolListChangedNotification.self) { [weak self] _ in
-            await self?.refreshLists()
+            Task { await self?.refreshLists() }
         }
         await client.onNotification(PromptListChangedNotification.self) { [weak self] _ in
-            await self?.refreshLists()
+            Task { await self?.refreshLists() }
         }
         await client.onNotification(ResourceListChangedNotification.self) { [weak self] _ in
-            await self?.refreshLists()
+            Task { await self?.refreshLists() }
         }
         await client.onNotification(LogMessageNotification.self) { [weak self] message in
             let text = message.params.data.stringValue ?? JSONValue(mcp: message.params.data).encodedString()
