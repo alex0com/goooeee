@@ -10,6 +10,7 @@ Edge-case modes:
   --malformed       write a garbage line before each response
   --slow-init S     sleep S seconds before answering initialize
   --stderr          write noise to stderr
+  --ha-errors       answer resources/templates/list like Home Assistant: an error whose data is a string
 """
 import argparse
 import json
@@ -38,8 +39,11 @@ def result(request_id, payload):
     write({"jsonrpc": "2.0", "id": request_id, "result": payload})
 
 
-def error(request_id, code, message):
-    write({"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}})
+def error(request_id, code, message, data=None):
+    body = {"code": code, "message": message}
+    if data is not None:
+        body["data"] = data
+    write({"jsonrpc": "2.0", "id": request_id, "error": body})
 
 
 def call_tool(request_id, params, progress_token):
@@ -88,6 +92,7 @@ def main():
     parser.add_argument("--malformed", action="store_true")
     parser.add_argument("--slow-init", type=float, default=0)
     parser.add_argument("--stderr", action="store_true")
+    parser.add_argument("--ha-errors", action="store_true")
     args = parser.parse_args()
     handled = 0
 
@@ -135,6 +140,8 @@ def main():
             result(request_id, {"messages": [{"role": "user", "content": {"type": "text", "text": f"Please greet {name} warmly."}}]})
         elif method == "resources/list":
             result(request_id, {"resources": [{"uri": "mock://readme", "name": "readme", "mimeType": "text/markdown"}]})
+        elif method == "resources/templates/list" and args.ha_errors:
+            error(request_id, -32601, "Method not found", method)
         elif method == "resources/templates/list":
             result(request_id, {"resourceTemplates": [{"uriTemplate": "mock://notes/{id}", "name": "note"}]})
         elif method == "resources/read":

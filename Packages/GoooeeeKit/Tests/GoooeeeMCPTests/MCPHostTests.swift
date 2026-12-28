@@ -129,6 +129,23 @@ struct MCPHostTests {
         await host.disconnectAll()
     }
 
+    /// Home Assistant answers unknown methods with a string `error.data`, which the SDK can't decode;
+    /// the dropped reply used to leave connecting stuck at resources/templates/list.
+    @Test func connectsWhenErrorDataIsAString() async throws {
+        let host = MCPHost(secrets: InMemorySecretStore())
+        let config = Mock.config(["--ha-errors"])
+        await host.update(servers: [config])
+        let tools = try await withTimeout(seconds: 10) { await host.tools(for: ToolSelection(mcpServerIDs: [config.id])) }
+        #expect(!tools.isEmpty)
+        let state = try #require(await host.state(for: config.id))
+        #expect(state.phase == .connected)
+        #expect(state.resourceTemplates.isEmpty)
+
+        let echo = try #require(tools.first { $0.name == "echo" })
+        #expect(try await host.execute(echo, arguments: ["text": "hi"], context: context()).textForModel == "hi")
+        await host.disconnectAll()
+    }
+
     @Test func handshakeTimeoutFails() async throws {
         let host = MCPHost(secrets: InMemorySecretStore())
         await host.setHandshakeTimeout(0.5)
@@ -192,4 +209,33 @@ final class ProgressRecorder: @unchecked Sendable {
     }
 
     var values: [(Double?, String?)] { lock.withLock { storage } }
+}
+
+@Suite("Error data normalizing")
+struct ErrorDataNormalizingTests {
+    func object(_ data: Data) throws -> [String: Any] {
+        try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    @Test func wrapsStringData() throws {
+        let raw = Data(#"{"jsonrpc":"2.0","id":"1","error":{"code":-32601,"message":"Method not found","data":"resources/templates/list"}}"#.utf8)
+        let error = try #require(try object(ErrorDataNormalizingTransport.normalized(raw))["error"] as? [String: Any])
+        #expect((error["data"] as? [String: Any])?["detail"] as? String == "resources/templates/list")
+        #expect(error["message"] as? String == "Method not found")
+    }
+
+    @Test func dropsOtherNonObjectData() throws {
+        let raw = Data(#"[{"jsonrpc":"2.0","id":"1","error":{"code":-32603,"message":"Boom","data":[1,2]}},{"jsonrpc":"2.0","id":"2","result":{}}]"#.utf8)
+        let batch = try #require(try JSONSerialization.jsonObject(with: ErrorDataNormalizingTransport.normalized(raw)) as? [[String: Any]])
+        let error = try #require(batch[0]["error"] as? [String: Any])
+        #expect(error["data"] == nil)
+        #expect(error["code"] as? Int == -32603)
+    }
+
+    @Test func leavesOtherMessagesAlone() {
+        let objectData = Data(#"{"jsonrpc":"2.0","id":"1","error":{"code":-32602,"message":"Bad","data":{"detail":"x"}}}"#.utf8)
+        let result = Data(#"{"jsonrpc":"2.0","id":"1","result":{"text":"an \"error\" in text"}}"#.utf8)
+        #expect(ErrorDataNormalizingTransport.normalized(objectData) == objectData)
+        #expect(ErrorDataNormalizingTransport.normalized(result) == result)
+    }
 }

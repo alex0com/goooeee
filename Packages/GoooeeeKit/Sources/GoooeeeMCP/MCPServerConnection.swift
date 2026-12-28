@@ -27,6 +27,7 @@ actor MCPServerConnection {
     private var client: Client?
     private var transport: (any Transport)?
     private var connectTask: Task<Void, Never>?
+    private var connectAttempt = 0
     private var reconnectTask: Task<Void, Never>?
     private var reconnectDelay = Reconnect.initialDelay
     /// The user or a workspace wants this server connected (reconnect after failures).
@@ -79,9 +80,12 @@ actor MCPServerConnection {
     private func startConnect(timeout: TimeInterval) {
         generation += 1
         let current = generation
+        connectAttempt += 1
+        let attempt = connectAttempt
         connectTask = Task {
             await self.performConnect(timeout: timeout, generation: current)
-            self.connectTask = nil
+            // A superseded attempt mustn't clear the task of the one that replaced it.
+            if self.connectAttempt == attempt { self.connectTask = nil }
         }
     }
 
@@ -93,7 +97,8 @@ actor MCPServerConnection {
         await publish()
 
         do {
-            let transport = try makeTransport(generation: current)
+            let inner = try makeTransport(generation: current)
+            let transport = ErrorDataNormalizingTransport(wrapping: inner)
             let client = Client(
                 name: Self.clientName,
                 version: Self.clientVersion,
@@ -109,6 +114,10 @@ actor MCPServerConnection {
             guard current == generation else {
                 await client.disconnect()
                 return
+            }
+            // The SDK does this itself only when it sees an unwrapped HTTPClientTransport.
+            if let http = inner as? HTTPClientTransport {
+                await http.updateNegotiatedProtocolVersion(result.protocolVersion)
             }
             self.client = client
             self.transport = transport
@@ -130,7 +139,7 @@ actor MCPServerConnection {
             await publish()
             await refreshLists()
             if result.capabilities.logging != nil {
-                try? await client.setLoggingLevel(.info)
+                _ = await listRequest { try await client.setLoggingLevel(.info) }
             }
             state.phase = .connected
             state.connectTimeMs = (MonotonicClock.now() - started) * 1000
@@ -278,7 +287,7 @@ actor MCPServerConnection {
             var tools: [ToolDefinition] = []
             var cursor: String?
             repeat {
-                guard let page = try? await client.listTools(cursor: cursor) else { break }
+                guard let page = await listRequest({ [cursor] in try await client.listTools(cursor: cursor) }) else { break }
                 tools += page.tools.map(toolDefinition)
                 cursor = page.nextCursor
             } while cursor != nil
@@ -288,7 +297,7 @@ actor MCPServerConnection {
             var prompts: [MCPPromptInfo] = []
             var cursor: String?
             repeat {
-                guard let page = try? await client.listPrompts(cursor: cursor) else { break }
+                guard let page = await listRequest({ [cursor] in try await client.listPrompts(cursor: cursor) }) else { break }
                 prompts += page.prompts.map { prompt in
                     MCPPromptInfo(
                         serverID: config.id,
@@ -309,7 +318,7 @@ actor MCPServerConnection {
             var resources: [MCPResourceInfo] = []
             var cursor: String?
             repeat {
-                guard let page = try? await client.listResources(cursor: cursor) else { break }
+                guard let page = await listRequest({ [cursor] in try await client.listResources(cursor: cursor) }) else { break }
                 resources += page.resources.map {
                     MCPResourceInfo(serverID: config.id, serverName: config.name, uri: $0.uri, name: $0.name, title: $0.title,
                                     description: $0.description, mimeType: $0.mimeType, size: $0.size)
@@ -317,7 +326,7 @@ actor MCPServerConnection {
                 cursor = page.nextCursor
             } while cursor != nil
             state.resources = resources
-            if let templates = try? await client.listResourceTemplates() {
+            if let templates = await listRequest({ try await client.listResourceTemplates() }) {
                 state.resourceTemplates = templates.templates.map {
                     MCPResourceTemplateInfo(serverID: config.id, serverName: config.name, uriTemplate: $0.uriTemplate, name: $0.name,
                                             title: $0.title, description: $0.description, mimeType: $0.mimeType)
@@ -325,6 +334,12 @@ actor MCPServerConnection {
             }
         }
         await publish()
+    }
+
+    /// Runs a listing request with a deadline, so a reply that never arrives (or that the client
+    /// can't match to its request) fails that list instead of stalling the connection forever.
+    private func listRequest<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async -> T? {
+        try? await withTimeout(seconds: Reconnect.attemptTimeout, operation: operation)
     }
 
     private func toolDefinition(_ tool: Tool) -> ToolDefinition {
