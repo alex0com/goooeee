@@ -142,7 +142,8 @@ struct AppCommands: Commands {
             Button("Toggle Terminal") {
                 workspace?.updateWorkspace { $0.showTerminal.toggle() }
             }
-            .keyboardShortcut("`")
+            // ⌃` rather than ⌘`, which macOS uses to switch between an app's windows.
+            .keyboardShortcut("`", modifiers: .control)
             Button("Toggle Inspector") {
                 workspace?.updateWorkspace { $0.showInspector.toggle() }
             }

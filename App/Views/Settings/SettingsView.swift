@@ -413,7 +413,7 @@ private struct TerminalSettingsTab: View {
             } header: {
                 Text("Shell")
             } footer: {
-                Text("Empty uses your login shell. Each workspace window has its own terminal (⌘`).")
+                Text("Empty uses your login shell. Each workspace window has its own terminal (⌃`).")
                     .foregroundStyle(.secondary)
             }
             Section("Font") {

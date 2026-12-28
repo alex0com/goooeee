@@ -99,7 +99,7 @@ extension HelpTopic {
             .heading("The window"),
             .bullets([
                 "**Left:** your chats, with search (⌘K), pinned chats and Recently Deleted.",
-                "**Middle:** the chat and the message box. The terminal opens below it (⌘`).",
+                "**Middle:** the chat and the message box. The terminal opens below it (⌃`).",
                 "**Right:** the inspector (⌥⌘I): model, sampling, thinking, system prompt, tools, statistics and the workspace's settings.",
             ]),
             .note("Turn off server scanning in Settings → General if you don't want goooeee to probe local ports."),
@@ -243,7 +243,7 @@ extension HelpTopic {
         symbol: "terminal",
         summary: "A shell in each workspace, and starting servers from it.",
         blocks: [
-            .text("Each workspace window has its own terminal (⌘`), running your login shell in the workspace's working folder. Its output is kept while it's hidden. Choose another shell, font or scrollback in Settings → Terminal."),
+            .text("Each workspace window has its own terminal (⌃`), running your login shell in the workspace's working folder. Its output is kept while it's hidden. Choose another shell, font or scrollback in Settings → Terminal."),
             .heading("Starting the server"),
             .text("Give a connection a launch command in its **Launch** tab, and **Start Server** appears in the toolbar and the terminal. goooeee runs the command in the terminal, so you see its output, and waits for the server to answer. **Stop Server** sends Ctrl-C. If you quit goooeee while a server it started is running, it asks first."),
             .text("The terminal's menu (…) has Clear, Send Ctrl-C, Restart Shell and Copy Launch Command."),
@@ -297,7 +297,8 @@ extension HelpTopic {
             ]),
             .heading("Windows and view"),
             .shortcuts([
-                HelpShortcut(keys: "⌘`", action: "Show or hide the terminal"),
+                HelpShortcut(keys: "⌘`", action: "Next goooeee window (macOS)"),
+                HelpShortcut(keys: "⌃`", action: "Show or hide the terminal"),
                 HelpShortcut(keys: "⌥⌘I", action: "Show or hide the inspector"),
                 HelpShortcut(keys: "⌘+  ⌘−  ⌘0", action: "Bigger, smaller and actual text size"),
                 HelpShortcut(keys: "⇧⌘K", action: "Connections"),

@@ -77,7 +77,7 @@ struct TerminalDrawer: View {
             } label: {
                 Image(systemName: "xmark")
             }
-            .help("Hide Terminal (⌘`)")
+            .help("Hide Terminal (⌃`)")
         }
         .buttonStyle(.borderless)
         .controlSize(.small)

@@ -91,7 +91,7 @@ struct WorkspaceView: View {
             } label: {
                 Label("Terminal", systemImage: "terminal")
             }
-            .help("Show or hide the terminal (⌘`)")
+            .help("Show or hide the terminal (⌃`)")
             Button {
                 model.updateWorkspace { $0.showInspector.toggle() }
             } label: {
