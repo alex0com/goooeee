@@ -115,7 +115,7 @@ When you make a new workspace, goooeee looks for servers on ports 8080, 8000, 12
 
 ### Terminal
 
-- Each workspace has a terminal (⌘`) with your login shell.
+- Each workspace has a terminal (⌃`) with your login shell.
 - A connection can have a launch command. **Start Server** runs this command in the terminal.
 
 ### Help

@@ -260,7 +260,7 @@ conversations.
 
 ### 7.1 Layout
 - `NavigationSplitView` (sidebar + detail) + `.inspector` on the right; Liquid Glass toolbar.
-- Detail = transcript, composer, and a collapsible terminal drawer (⌘`).
+- Detail = transcript, composer, and a collapsible terminal drawer (⌃`).
 - Inspector sections: Model · Sampling · Thinking · Tools · System prompt · Context · Chat stats.
   Advanced sampling (DRY, XTC, typical-p, dynamic temperature, sampler order) sits under a
   disclosure, so the default view stays simple.
@@ -300,7 +300,7 @@ conversations.
 - Standard Mac behavior everywhere: undo, ⌘C/⌘V, services, full keyboard access, VoiceOver
   labels, light/dark/auto.
 - Shortcuts: ⌘N new chat · ⇧⌘N new workspace · ⌘K search · ⌘⌫ delete chat · ⌘. stop ·
-  ⌘R regenerate · ⌘E edit last message · ⌘` terminal · ⌥⌘I inspector · ⌘[ / ⌘] previous/next
+  ⌘R regenerate · ⌘E edit last message · ⌃` terminal · ⌥⌘I inspector · ⌘[ / ⌘] previous/next
   branch · ⌘+ / ⌘− font size.
 
 ### 7.5 Local server discovery
@@ -682,7 +682,7 @@ server's machine, which the permission prompt says.
 ---
 
 ## 15. Terminal
-- One SwiftTerm terminal per workspace window, toggled with ⌘`, running the login shell
+- One SwiftTerm terminal per workspace window, toggled with ⌃`, running the login shell
   (`$SHELL -l`) in the workspace's working directory. It stays alive while the window is open.
 - Connections store a **launch command**, for example
   `llama-server -m ~/models/qwen3-32b-q4_k_m.gguf --jinja --port 8080 -c 32768`,
